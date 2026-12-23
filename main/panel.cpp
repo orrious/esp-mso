@@ -161,7 +161,7 @@ void drawWifi(Canvas &c, const Panel &p) {
   c.button(680, 0, 120, 56, "Stop", red);
   if (p.page == Panel::ForgetConfirm) {
     c.label(400, 140, white, "Forget the saved network?");
-    c.label(400, 190, muted, "The ESP-Sigrok access point will stay on.");
+    c.label(400, 190, muted, "The ESP-MSO access point will stay on.");
     c.button(70, 280, 320, 86, "Cancel");
     c.button(410, 280, 320, 86, "Forget network", red);
     return;
@@ -546,7 +546,7 @@ void Panel::draw(const View &v, Color *fb) {
     f = &displayed;
   }
   c.box(0, 0, 458, 54, card);
-  c.label(64, 14, blue, "ESP-Sigrok");
+  c.label(64, 14, blue, "ESP-MSO");
   const Battery bat = v.battery;
   Color ink = !bat.mv             ? muted
               : bat.percent <= 15 ? red
@@ -593,7 +593,7 @@ void Panel::draw(const View &v, Color *fb) {
     return;
   }
   if (page == Network) {
-    c.label(400, 78, blue, "ESP-Sigrok    /    http://192.168.4.1");
+    c.label(400, 78, blue, "ESP-MSO    /    http://192.168.4.1");
     c.label(400, 110, white, "AP password    %s", v.key);
     c.label(400, 150, mint, "LAN    %s", v.wifi);
     if (v.login[0])

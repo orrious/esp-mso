@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESP-Sigrok · MSO-19</title>
+<title>ESP-MSO · MSO-19</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;padding:16px;max-width:1280px;background:#10181f;color:#ecf3f6;font:14px/1.4 system-ui}
 header,.row,.toolbar,.meters{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -53,7 +53,7 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
 #joinWifi{background:#63e6c6;color:#092423}
 #forgetWifi{color:#ff9b91}
 </style>
-<header><h1><b>ESP</b>-Sigrok</h1><span id="battery">Battery —</span><output id="status">Connecting…</output>
+<header><h1><b>ESP</b>-MSO</h1><span id="battery">Battery —</span><output id="status">Connecting…</output>
 <button id="run">Run</button><button id="single">Single</button><button id="stop">Stop</button><button id="freeze">Freeze</button><button id="csv" disabled>CSV</button></header>
 <nav aria-label="Workspace"><button id="scopeTab" aria-pressed="true">Oscilloscope</button><button id="pgTab" aria-pressed="false">Pattern Generator</button><button id="libTab" aria-pressed="false">Library</button><button id="wifiTab" aria-pressed="false" hidden>Wi-Fi</button></nav>
 <div id="msg" role="alert"></div>
@@ -154,7 +154,7 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
  <h2>Wi-Fi</h2>
  <div class="pgBox">
   <strong>Network status</strong> · <output id="netStatus" aria-live="polite"></output>
-  <p>Tap ESP-Sigrok on the touchscreen for the LAN address and login. The LAN password changes at startup.</p>
+  <p>Tap ESP-MSO on the touchscreen for the LAN address and login. The LAN password changes at startup.</p>
   <div id="netSetup" hidden>
    <h3>Join a network</h3>
    <p>Use a trusted 2.4 GHz WPA2 or WPA3 Personal network. The portal uses HTTP. Anyone with the LAN login can control the instrument.</p>
@@ -164,9 +164,9 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
    </div>
    <div class="row"><button id="joinWifi">Save and join</button><button id="forgetWifi">Forget network</button></div>
    <output id="netResult" role="status"></output>
-   <p>The device remembers one network. ESP-Sigrok stays available at 192.168.4.1. Reconnect if Wi-Fi briefly drops during the channel change.</p>
+   <p>The device remembers one network. ESP-MSO stays available at 192.168.4.1. Reconnect if Wi-Fi briefly drops during the channel change.</p>
   </div>
-  <p id="netLocal">Connect directly to ESP-Sigrok at 192.168.4.1 to change Wi-Fi settings.</p>
+  <p id="netLocal">Connect directly to ESP-MSO at 192.168.4.1 to change Wi-Fi settings.</p>
  </div>
 </main>
 <main id="library" hidden>
@@ -179,7 +179,7 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
   <div class="row"><h3>SD card</h3><output id="space">Unmounted</output><button id="mount">Mount</button><button id="refreshCard">Refresh</button><button id="eject">Eject</button></div>
   <div class="row"><label>File name<input id="baseName" maxlength="8" placeholder="SCOPE001"></label>
   <button id="toCard">Save capture</button><button id="patternCard">Save pattern</button><button id="calCard">Save corrections</button></div>
-  <p>FAT32 · /SIGROK · Use up to eight letters, digits, hyphens or underscores. Eject before removing the card.</p>
+  <p>FAT32 · /ESP-MSO or legacy /SIGROK · Use up to eight letters, digits, hyphens or underscores. Eject before removing the card.</p>
   <div id="listing"></div>
  </section>
  <h3>Phosphor corrections</h3>
@@ -450,7 +450,7 @@ bind('csv',()=>{
  download('MSO-'+f.id+'.csv',rows.join('\n'));
 });
 const fields=['level','offset','position','width','word'];
-bind('save',()=>download('esp-sigrok.json',JSON.stringify({version:1,indices:indices.map(idx),fields:fields.map(id=>$(id).value),digital:$('digital').checked},null,2)));
+bind('save',()=>download('esp-mso.json',JSON.stringify({version:1,indices:indices.map(idx),fields:fields.map(id=>$(id).value),digital:$('digital').checked},null,2)));
 bind('load',()=>$('file').click());
 $('file').onchange=async e=>{
  try{

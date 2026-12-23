@@ -35,8 +35,8 @@ assert.throws(()=>C.validateProfiles({'4302534450012345678':{clock_ppm:10001}}))
 assert.throws(()=>C.validateProfiles({'4302534450012345678':{1:{gain:1,offset:-.251}}}));
 const capture={serial:'4302534450012345678',id:17,label:'TRIGGERED',rate:9,probe:10,mv:1500,fall:0,auto:1,scale:.043,half:1000,source:0,pos:500,width:50,family:5,ac:0,offset:0,mode:0,word:1,mask:4294967294,shift:0,output:1,bytes:Uint8Array.from({length:3072},(_,i)=>i&255)};
 const doc=JSON.parse(C.save(capture)),read=C.load(doc);
-assert.equal(doc.format,'esp-sigrok-capture');
-assert.deepEqual(C.load({...doc,format:'esp-mso-capture'}).bytes,capture.bytes);
+assert.equal(doc.format,'esp-mso-capture');
+assert.deepEqual(C.load({...doc,format:'esp-sigrok-capture'}).bytes,capture.bytes);
 assert.deepEqual(read.bytes,capture.bytes);assert.equal(read.d.length,1024);assert.equal(read.raw.length,1024);
 assert.throws(()=>C.load({...doc,half:123}));
 console.log(n+' Phosphor files, corrections, playback packets and capture replay passed');

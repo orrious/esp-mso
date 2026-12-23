@@ -108,7 +108,7 @@ function setupGenerator(){
    const res=await fetch('/wifi',{method:'POST',headers:{'X-MSO-Control':'1'},body,signal:AbortSignal.timeout(8000)});
    result.textContent=res.ok?(forget?'Network forgotten.':'Network saved. Check the status above.'):await res.text();
    if(res.ok)$('netName').value='';
-  }catch{result.textContent='Connection interrupted. Reconnect to ESP-Sigrok and check status.'}
+  }catch{result.textContent='Connection interrupted. Reconnect to ESP-MSO and check status.'}
   finally{$('joinWifi').disabled=$('forgetWifi').disabled=false}
  }
  $('joinWifi').onclick=()=>changeNetwork(false);
@@ -268,7 +268,7 @@ function setupGenerator(){
    $('radix').selectedIndex=k-2;textWords();$('bytePanel').open=true;$('pgBytes').focus();$('pgBytes').select();
   }else loadWords(P.serialWords(k===4,idx('spiMode'),P.bytes($('payload').value,16)),k===4?7:48);
  });
- bind('pgSave',()=>download('esp-sigrok.mso-pattern.json',JSON.stringify(config())+'\n'));
+ bind('pgSave',()=>download('esp-mso.mso-pattern.json',JSON.stringify(config())+'\n'));
  bind('pgLoad',()=>{noDraft();$('pgFile').click()});
  $('pgFile').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;

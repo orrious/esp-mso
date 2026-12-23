@@ -100,7 +100,7 @@ void display(const char *state, const char *key, const Frame *f,
   snprintf(text, sizeof text, "KEY %s", key);
   line(7, text);
   if (!f) {
-    line(2, "WI-FI ESP-Sigrok");
+    line(2, "WI-FI ESP-MSO");
     line(4, "HTTP 192.168.4.1");
   } else {
     int low = 512, high = -511;
@@ -124,7 +124,7 @@ void display(const char *state, const char *key, const Frame *f,
       if (x % 4 == 0 && low <= 0 && high >= 0)
         buffer[1 + (y(0) / 8) * 128 + x] |= 1 << (y(0) % 8);
     }
-    snprintf(text, sizeof text, "%.2fV %dX ESP-Sigrok", (high - low) * f->scale,
+    snprintf(text, sizeof text, "%.2fV %dX ESP-MSO", (high - low) * f->scale,
              f->settings.probe);
     line(1, text);
   }

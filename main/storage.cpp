@@ -66,7 +66,7 @@ esp_err_t profiles(httpd_req_t *r) {
 bool sd_select(bool enabled);
 namespace {
 sdmmc_card_t *card;
-constexpr char folder[] = "/sd/SIGROK";
+const char *folder = "/sd/ESP-MSO";
 bool mount_card() {
   if (card)
     return true;
@@ -93,6 +93,12 @@ bool mount_card() {
     spi_bus_free(SPI2_HOST);
     return false;
   }
+  // Reuse an existing library without moving or renaming card files.
+  folder = "/sd/ESP-MSO";
+  struct stat st{};
+  if (stat(folder, &st) != 0 && errno == ENOENT &&
+      stat("/sd/SIGROK", &st) == 0 && S_ISDIR(st.st_mode))
+    folder = "/sd/SIGROK";
   return true;
 }
 bool valid_name(const char *s) {
@@ -123,7 +129,7 @@ esp_err_t storage(httpd_req_t *r) {
       return error(r, "Card read failed");
     DIR *dir = opendir(folder);
     if (!dir && errno != ENOENT)
-      return error(r, "Cannot read SIGROK folder");
+      return error(r, "Cannot read capture folder");
     char row[80];
     snprintf(row, sizeof row, "%llu %llu\n", (unsigned long long)freeBytes,
              (unsigned long long)total);
@@ -159,7 +165,7 @@ esp_err_t storage(httpd_req_t *r) {
     }
     if (mkdir(folder, 0775) && errno != EEXIST) {
       free(data);
-      return error(r, "Cannot create SIGROK folder");
+      return error(r, "Cannot create capture folder");
     }
     // One HTTP task owns all card access. Never truncate an existing file.
     struct stat st;

@@ -369,7 +369,7 @@ static void network() {
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
 #endif
   wifi_config_t cfg = {};
-  strcpy((char *)cfg.ap.ssid, "ESP-Sigrok");
+  strcpy((char *)cfg.ap.ssid, "ESP-MSO");
   strcpy((char *)cfg.ap.password, password);
   cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
   cfg.ap.max_connection = 3;
@@ -379,7 +379,7 @@ static void network() {
 #ifdef CONFIG_MSO_WAVESHARE
   client_start();
 #endif
-  ESP_LOGI("MSO", "ESP-Sigrok key %s   http://192.168.4.1", password);
+  ESP_LOGI("MSO", "ESP-MSO key %s   http://192.168.4.1", password);
   httpd_handle_t server;
   httpd_config_t conf = HTTPD_DEFAULT_CONFIG();
   conf.max_uri_handlers = 12;

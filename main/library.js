@@ -25,7 +25,7 @@ const CaptureFile=(()=>{
  const fields=['id','serial','label','rate','probe','mv','fall','auto','scale','half','source','pos','width','family','ac','offset','mode','word','mask','shift','output'];
  function save(frame){
   if(!frame?.bytes||frame.bytes.length!==3072)throw Error('No complete trace available');
-  const doc={format:'esp-sigrok-capture',version:1,raw:btoa(String.fromCharCode(...frame.bytes))};
+  const doc={format:'esp-mso-capture',version:1,raw:btoa(String.fromCharCode(...frame.bytes))};
   for(const key of fields)doc[key]=frame[key];
   return JSON.stringify(doc);
  }
@@ -86,7 +86,7 @@ function setupLibrary(){
   if(!Object.keys(data).length)throw Error('No serial profiles found');
   const merged={...profiles,...data},body=JSON.stringify(merged);
   if(new TextEncoder().encode(body).length>3072)throw Error('Profile store limit is 3072 bytes');
-  if(!confirm('Store corrections on ESP-Sigrok for '+Object.keys(data).join(', ')+'? Matching serial entries will be replaced.'))return;
+  if(!confirm('Store corrections on ESP-MSO for '+Object.keys(data).join(', ')+'? Matching serial entries will be replaced.'))return;
   const saved=await request('/profiles.json',{method:'POST',headers:{'X-MSO-Control':'1'},body});
   useProfiles(JSON.parse(saved));
  }

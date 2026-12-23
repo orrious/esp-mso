@@ -1,19 +1,19 @@
-# ESP-Sigrok
+# ESP-MSO
 
 ESP32-S3 host for the Link Instruments MSO-19.2. Two firmware targets share the USB driver, acquisition settings and web viewer. The **Waveshare ESP32-S3-Touch-LCD-7** runs the scope directly on its touchscreen. The original dual-USB board uses an optional SSD1306 and a browser. Both start capturing automatically.
 
-Connect to **ESP-Sigrok** with the Wi-Fi key shown on the device and open [192.168.4.1](http://192.168.4.1). The touchscreen works offline. This independent project currently controls the MSO-19.2 directly. Desktop PulseView connectivity is a proposed feature.
+Connect to **ESP-MSO** with the Wi-Fi key shown on the device and open [192.168.4.1](http://192.168.4.1). The touchscreen works offline. This independent project currently controls the MSO-19.2 directly. Desktop PulseView connectivity is a proposed feature. The desktop compatibility header in `main/stream.hpp` and the `tests/live.cpp` fixture are for legacy client builds only. The firmware does not expose a TCP stream on port 19192.
 
 ### Getting started
 
 ```sh
-git clone https://github.com/orrious/esp-sigrok.git
-cd esp-sigrok
+git clone https://github.com/orrious/esp-mso.git
+cd esp-mso
 ```
 
 Choose the [Waveshare touchscreen](#waveshare-7-inch-standalone-scope) or the dual-USB OLED target. Use only the [firmware](firmware/) for your board.
 
-**Upgrading an existing device** — An app-only update on the same partition layout keeps the Wi-Fi key and imported profiles. Reconnect to the new SSID **ESP-Sigrok**. To use earlier card files, copy the .MSO, .PAT and .CAL files into `/SIGROK` on a computer. The viewer accepts the original v1 capture format.
+**Upgrading an existing device** — An app-only update on the same partition layout keeps the Wi-Fi key and imported profiles. Reconnect to the new SSID **ESP-MSO**. Saved client Wi-Fi settings survive an app-only update. The viewer reads both v1 capture formats.
 
 ## Pattern Generator and Library
 
@@ -32,7 +32,7 @@ Open **http://192.168.4.1** and choose **Pattern Generator**. Only Start followe
 
 The preview shows the requested sequence. A manual burst may finish before acquisition is armed, so a captured trace may not show the entire burst. Continuous playback uses one hardware GO command across repeated captures.
 
-### Moving patterns and corrections between Phosphor and ESP-Sigrok
+### Moving patterns and corrections between Phosphor and ESP-MSO
 
 Use **Open pattern** and **Save pattern** for the native Phosphor v1 format. A minimal file named `test.mso-pattern.json` contains
 
@@ -44,13 +44,13 @@ All seven fields are required. Continuous playback saves loops as 1. The sibling
 
 Use **Library → Import profiles.json** to merge Phosphor correction entries by the exact instrument serial number. The device stores up to 3072 bytes of compact JSON in NVS. Import replaces matching serial entries, preserves metadata and resets temporary viewer trims. Export returns the same JSON structure. Reload other tabs after importing. Matching is by MSO serial, independent of the ESP board or USB port.
 
-Published images contain no instrument-specific corrections. Import your own profile through the Library. For a distributable build pass `-D ESP_SIGROK_PUBLIC_BUILD=ON` to idf.py. By default a build from adjacent checkouts embeds `../mso-19/profiles.json` as its default. Standalone copies use `main/profiles.json`. A stored import takes precedence across reboots and app-only updates. Reimport after changing the native file. There is no background synchronization.
+Published images contain no instrument-specific corrections. Import your own profile through the Library. For a distributable build pass `-D ESP_MSO_PUBLIC_BUILD=ON` to idf.py. By default a build from adjacent checkouts embeds `../mso-19/profiles.json` as its default. Standalone copies use `main/profiles.json`. A stored import takes precedence across reboots and app-only updates. Reimport after changing the native file. There is no background synchronization.
 
-Select **User** under **Calibration and references** to apply the 1× or 10× fit. Enable the clock correction separately. On the Waveshare, tap **ESP-Sigrok** and use the two calibration buttons. Each display starts with factory voltage and nominal timing. Measured times include the selected clock correction. The touchscreen timebase grid stays nominal. Manual zero is local to the viewer and is never exported. The conversion is `(factory_volts - offset) * gain`, and sample time divides the nominal interval by `1 + clock_ppm / 1000000`.
+Select **User** under **Calibration and references** to apply the 1× or 10× fit. Enable the clock correction separately. On the Waveshare, tap **ESP-MSO** and use the two calibration buttons. Each display starts with factory voltage and nominal timing. Measured times include the selected clock correction. The touchscreen timebase grid stays nominal. Manual zero is local to the viewer and is never exported. The conversion is `(factory_volts - offset) * gain`, and sample time divides the nominal interval by `1 + clock_ppm / 1000000`.
 
 ### SD card and capture replay
 
-The web **Library** supports browser downloads and local replay on both targets. On the Waveshare, insert a FAT32 microSD and choose **Mount**. The card uses SPI2 on GPIO11/12/13 for MOSI/SCK/MISO and active-low CH422G EXIO4. The firmware never formats a card. It only manages files inside `/SIGROK`.
+The web **Library** supports browser downloads and local replay on both targets. On the Waveshare, insert a FAT32 microSD and choose **Mount**. The card uses SPI2 on GPIO11/12/13 for MOSI/SCK/MISO and active-low CH422G EXIO4. The firmware never formats a card. It uses `/ESP-MSO` by default. If only the older `/SIGROK` directory exists, it keeps using that directory. When both exist, `/ESP-MSO` takes precedence. No files are moved.
 
 - Use **Freeze latest** for a fixed record, enter a name of 1–8 letters, digits, hyphens or underscores, and choose **Save capture**. Files are never silently overwritten. Save a pattern or profiles under the same base name with a different extension.
 - **Refresh** shows remaining space and the file list. Replay, edit a pattern, import corrections, download, or confirm deletion. **Eject** unmounts the card before removal. Downloaded patterns regain the native `.mso-pattern.json` suffix.
@@ -87,7 +87,7 @@ The [Waveshare schematic, pages 1 and 2](https://files.waveshare.com/wiki/ESP32-
 
 Disconnect the battery and all USB power first. Connect TP1 to J8 **AD** (GPIO6). At J8 connect a **1 MΩ 1% resistor** and **100 nF ceramic capacitor** in parallel from AD to GND. Leave 3V3 open. Follow the pin labels. Never connect raw cell voltage to AD. The resistor increases the divider ratio to 3.2, giving about 1.31 V at full charge, with margin for the [ESP32-S3 ADC startup limit](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html). The firmware uses this ratio by default. Reserve J8 for this circuit.
 
-Allow three valid one-second samples after startup. Tap **ESP-Sigrok** for voltage. The header shows an approximate percentage, amber at 30% and red at 15%. An invalid reading displays **--%**. Charging can make the estimate high and heavy loads can make it low. The gauge estimates voltage and provides no charging control or low-voltage protection. DONE and CHARGE are independent hardware indicators.
+Allow three valid one-second samples after startup. Tap **ESP-MSO** for voltage. The header shows an approximate percentage, amber at 30% and red at 15%. An invalid reading displays **--%**. Charging can make the estimate high and heavy loads can make it low. The gauge estimates voltage and provides no charging control or low-voltage protection. DONE and CHARGE are independent hardware indicators.
 
 ### Using the panel
 
@@ -98,14 +98,14 @@ Allow three valid one-second samples after startup. Tap **ESP-Sigrok** for volta
 - Tap **Edge** to choose edge, pulse width, logic, I²C or SPI triggering and move the trigger position. Pulse width steps by one sample near the center and ten at the ends. For digital matches tap the low eight bits to cycle X, 0 and 1. Set longer serial matches in the browser. T marks the requested sample.
 - Yellow labels give probe voltage at each major horizontal line. Mixed mode labels every second line. Blue labels show elapsed time from sample zero, with the unit at the lower left. T marks the requested trigger position. The final 23 sample intervals extend beyond the tenth division.
 - **Fit volts** centers and scales the analog trace. The voltage buttons change display scale. **D0 - D7** adds synchronized digital lanes. **Cursors** switches grid touches to dragging the nearest sample marker. Read A, B, ΔV and absolute ΔT below the trace. Stop first to measure a fixed record.
-- The panel starts with factory calibration and nominal timing. Tap ESP-Sigrok to select imported corrections. RMS includes DC. Period, frequency and duty require at least two sufficiently consistent, unclipped cycles. Browser-specific calibration trims, zoom, exports, D0 generation and advanced pattern editing remain in the web viewer.
-- Tap **ESP-Sigrok** in the header for the board's persistent Wi-Fi key and instrument serial. Connect to ESP-Sigrok and open **http://192.168.4.1** for optional remote operation. The two interfaces share control. The new board generates its own key on first use.
+- The panel starts with factory calibration and nominal timing. Tap ESP-MSO to select imported corrections. RMS includes DC. Period, frequency and duty require at least two sufficiently consistent, unclipped cycles. Browser-specific calibration trims, zoom, exports, D0 generation and advanced pattern editing remain in the web viewer.
+- Tap **ESP-MSO** in the header for the board's persistent Wi-Fi key and instrument serial. Connect to ESP-MSO and open **http://192.168.4.1** for optional remote operation. The two interfaces share control. The new board generates its own key on first use.
 
 ### Join an existing Wi-Fi network
 
 **On the touchscreen**
 
-1. Tap **ESP-Sigrok → Wi-Fi setup**. Scanning runs in the background and can take longer if a connection attempt is in progress.
+1. Tap **ESP-MSO → Wi-Fi setup**. Scanning runs in the background and can take longer if a connection attempt is in progress.
 2. Tap your network. The list shows up to 20 distinct 2.4 GHz WPA2/WPA3 Personal names, strongest first. Use **Previous**, **Next**, **Rescan**, or **Other...** to enter a hidden name. The panel displays printable ASCII and substitutes question marks for unsupported characters. Selecting a scanned name retains the original bytes.
 3. Enter the password. **Shift** toggles uppercase, **#+=** opens symbols and **Show** reveals the masked password. **Back** discards the entry. Two minutes of inactivity clears it automatically.
 4. Tap **Save & join**. This replaces the saved network immediately. Check the status on the information screen for the assigned address and LAN login. If the password was wrong, enter it again. To remove the saved network, choose **Wi-Fi setup → Forget → Forget network**.
@@ -116,9 +116,9 @@ Allow three valid one-second samples after startup. Tap **ESP-Sigrok** for volta
 
 **From the web portal**
 
-1. Tap **ESP-Sigrok** on the Waveshare for its access point password. Connect to **ESP-Sigrok** and open [192.168.4.1](http://192.168.4.1).
+1. Tap **ESP-MSO** on the Waveshare for its access point password. Connect to **ESP-MSO** and open [192.168.4.1](http://192.168.4.1).
 2. Open **Wi-Fi**, enter the exact network name and password, then choose **Save and join**. Use a trusted 2.4 GHz WPA2/WPA3 Personal network with DHCP. The SSID can occupy up to 32 UTF-8 bytes and the password must be 8–63 printable ASCII characters.
-3. Tap **ESP-Sigrok** again to see connection status and the assigned LAN address. From a device on that network, open the displayed URL. Enter username **scope** and the separate LAN password shown on the touchscreen. This password changes at each reboot.
+3. Tap **ESP-MSO** again to see connection status and the assigned LAN address. From a device on that network, open the displayed URL. Enter username **scope** and the separate LAN password shown on the touchscreen. This password changes at each reboot.
 
 The scope keeps its own access point active. Both interfaces control the same instrument. Joining can briefly interrupt the direct connection when the radio changes channel. The scope remembers one network in unencrypted NVS and retries after a failed connection. To change the network from a browser, reconnect directly to the access point. The LAN portal cannot change Wi-Fi settings. Networks overlapping the access point subnet `192.168.4.0/24` are rejected. Choose another network if the display reports a conflict.
 
@@ -135,7 +135,7 @@ idf.py -B build-waveshare -D SDKCONFIG="$PWD/build-waveshare/sdkconfig" \
   -D SDKCONFIG_DEFAULTS=sdkconfig.waveshare -p /dev/ttyACM3 flash monitor
 ```
 
-Replace the example UART path with your programming port. For an existing installation with this partition layout use **app-flash** to retain the key. Prebuilt images are `firmware/esp-sigrok-waveshare-app.bin` at 0x10000 and `firmware/esp-sigrok-waveshare.bin` at 0x0. The merged image overwrites NVS. A serial monitor may reset this board when opening its port.
+Replace the example UART path with your programming port. For an existing installation with this partition layout use **app-flash** to retain the key. Prebuilt images are `firmware/esp-mso-waveshare-app.bin` at 0x10000 and `firmware/esp-mso-waveshare.bin` at 0x0. The merged image overwrites NVS. A serial monitor may reset this board when opening its port.
 
 To test the panel on a PC, run the following commands. The optional PPM file shows the simulated waveform. The font is included, and only regenerating it with `tools/panel_font.py` requires Pillow and DejaVu Sans Bold. See [font license](main/FONT-LICENSE.txt).
 
@@ -218,9 +218,9 @@ idf.py build
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-Replace the example port with the board's UART device. Under **MSO-19**, change SDA, SCL or address, or enable the synthetic demo for a 300 Hz, approximately 2 Vpp test waveform at the default timebase. Demo bypasses USB and ignores triggering. Rebuild and flash after changing settings. The application-only firmware/esp-sigrok-app.bin goes at 0x10000 on this installed layout and preserves NVS. The included merged firmware/esp-sigrok.bin is the default hardware build for flash offset 0x0. It includes the bootloader and partition table.
+Replace the example port with the board's UART device. Under **MSO-19**, change SDA, SCL or address, or enable the synthetic demo for a 300 Hz, approximately 2 Vpp test waveform at the default timebase. Demo bypasses USB and ignores triggering. Rebuild and flash after changing settings. The application-only firmware/esp-mso-app.bin goes at 0x10000 on this installed layout and preserves NVS. The included merged firmware/esp-mso.bin is the default hardware build for flash offset 0x0. It includes the bootloader and partition table.
 
-1. Connect to **ESP-Sigrok** using the 12-character WPA2 key shown on the OLED or UART. The board generates its key once and stores it in NVS. Reboots and normal application updates retain it. Erasing NVS or flashing the merged image at offset 0x0 resets the key. Use `idf.py -p /dev/ttyUSB0 app-flash` for application-only updates on an existing installation with the same partition layout. Stay connected if the phone warns about no internet. Open **http://192.168.4.1**.
+1. Connect to **ESP-MSO** using the 12-character WPA2 key shown on the OLED or UART. The board generates its key once and stores it in NVS. Reboots and normal application updates retain it. Erasing NVS or flashing the merged image at offset 0x0 resets the key. Use `idf.py -p /dev/ttyUSB0 app-flash` for application-only updates on an existing installation with the same partition layout. Stay connected if the phone warns about no internet. Open **http://192.168.4.1**.
 2. Expect WAIT USB, then SETTLING, then TRIGGERED or FORCED. If the OLED is missing at boot, use UART for the key. A missing scope never switches to simulated data.
 3. Match the probe to its physical switch (10× default). Choose time/div, level, edge and Auto or Normal, then Apply. Normal reports NO TRIGGER on timeout. LEVEL RANGE means the selected voltage exceeds the calibrated ADC range. All connected viewers share acquisition settings.
 4. The OLED auto-fits the analog trace and shows full-record Vpp. The browser plots all 1,024 samples and optional D0–D7. Freeze holds that browser's view while acquisition continues. Save CSV exports all 1,024 samples from sample zero, with logic bits packed into one byte. RMS includes DC. The HTTP viewer polls the latest binary frame, so slow clients can skip records.
@@ -263,7 +263,7 @@ ESP GND ────────────┴── probe GND, DVM COM and log
 
 ## Wi-Fi bench tools
 
-The browser works without a PC. For automated tests, keep the sibling Linux mso-19 project and its Python dependencies available. The runner uses its original case definitions and scoring against ESP-Sigrok at 192.168.4.1. Set MSO_SERIAL to the instrument serial shown on the panel. Connect to the AP, press Stop, and use a new output directory for each run. Each run changes hardware settings and writes raw records and a summary. Do not use the viewer controls concurrently.
+The browser works without a PC. For automated tests, keep the sibling Linux mso-19 project and its Python dependencies available. The runner uses its original case definitions and scoring against ESP-MSO at 192.168.4.1. Set MSO_SERIAL to the instrument serial shown on the panel. Connect to the AP, press Stop, and use a new output directory for each run. Each run changes hardware settings and writes raw records and a summary. Do not use the viewer controls concurrently.
 
 ```sh
 # Isolated 10× probe on D0 only. Remove the GPIO4 connection and all other loads.
@@ -275,7 +275,7 @@ python3 tools/bench.py sweep bench/frequency-run --serial "$MSO_SERIAL" --wiring
 python3 tools/bench.py thresholds bench/threshold-run --serial "$MSO_SERIAL" --wiring rc-d0-1x
 ```
 
-The trigger suite covers 55 cases including impossible matches. The frequency sweep covers 100 Hz through 5 MHz. The threshold sweep brackets D0 in both directions for six families and records switching samples. These tests characterize the connected system. The fixture's PWM rate is not a GNSS reference. This firmware keeps the ESP-Sigrok access point, USB host and existing flash layout. The standalone fixture's LAN credentials, Telnet and separate OTA partition scheme are not used.
+The trigger suite covers 55 cases including impossible matches. The frequency sweep covers 100 Hz through 5 MHz. The threshold sweep brackets D0 in both directions for six families and records switching samples. These tests characterize the connected system. The fixture's PWM rate is not a GNSS reference. This firmware keeps the ESP-MSO access point, USB host and existing flash layout. The standalone fixture's LAN credentials, Telnet and separate OTA partition scheme are not used.
 
 ## Development
 
@@ -284,16 +284,17 @@ The acquisition protocol follows the sibling mso-19/mso19.py prototype and its l
 Run the hardware-independent checks from the project root with C++20 and Node 20+:
 
 ```sh
-g++ -std=c++20 -Wall -Werror -Imain main/scope.cpp tests/scope.cpp -o /tmp/test-esp-sigrok
-/tmp/test-esp-sigrok
+g++ -std=c++20 -Wall -Werror -Imain main/scope.cpp tests/scope.cpp -o /tmp/test-esp-mso
+/tmp/test-esp-mso
 g++ -std=c++20 -Wall -Werror -Imain tests/battery.cpp -o /tmp/test-mso-battery
 /tmp/test-mso-battery
 g++ -std=c++20 -Wall -Werror -Imain main/scope.cpp main/panel.cpp tests/touch_wifi.cpp -o /tmp/test-touch-wifi && /tmp/test-touch-wifi
 g++ -std=c++20 -Wall -Werror -Imain tests/wifi.cpp -o /tmp/test-esp-wifi && /tmp/test-esp-wifi
+g++ -std=c++20 -Wall -Werror -Imain tests/live.cpp -o /tmp/esp-mso-live && /tmp/esp-mso-live > /tmp/esp-mso-test.bin
 node tests/browser.cjs
 node tests/patterns.cjs ../mso-19
 python3 tests/playback.py ../mso-19
-node tests/portal.cjs /tmp/esp-sigrok-test.html
+node tests/portal.cjs /tmp/esp-mso-test.html
 # Open the local test HTML in Chromium. Its title changes to PASSED on success.
 python3 tests/parity.py ../mso-19
 python3 tests/replay.py ../mso-19

@@ -81,9 +81,9 @@ esp_err_t dispatch(httpd_req_t *r) {
         strcmp(supplied, auth) != 0) {
       httpd_resp_set_status(r, "401 Unauthorized");
       httpd_resp_set_hdr(r, "WWW-Authenticate",
-                         "Basic realm=\"ESP-Sigrok LAN\"");
+                         "Basic realm=\"ESP-MSO LAN\"");
       return httpd_resp_sendstr(
-          r, "Tap ESP-Sigrok on the touchscreen for the LAN login.");
+          r, "Tap ESP-MSO on the touchscreen for the LAN login.");
     }
   }
   return (*static_cast<Handler *>(r->user_ctx))(r);
@@ -181,7 +181,7 @@ esp_err_t configure(httpd_req_t *r) {
   if (!onAP(r)) {
     httpd_resp_set_status(r, "403 Forbidden");
     return httpd_resp_sendstr(
-        r, "Join ESP-Sigrok Wi-Fi to change network settings.");
+        r, "Join ESP-MSO Wi-Fi to change network settings.");
   }
   if (!httpd_req_get_hdr_value_len(r, "X-MSO-Control") || !r->content_len ||
       r->content_len > 96)

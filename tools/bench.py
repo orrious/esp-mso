@@ -1,4 +1,4 @@
-"""Run the original MSO-19 bench cases via ESP-Sigrok. No USB serial access."""
+"""Run the original MSO-19 bench cases via ESP-MSO. No USB serial access."""
 
 import argparse, csv, http.client, struct, sys, time, statistics
 from pathlib import Path

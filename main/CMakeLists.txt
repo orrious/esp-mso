@@ -1,6 +1,6 @@
 # Use Phosphor's source file in adjacent checkouts. Standalone archives carry a fallback.
 set(profile_file "${CMAKE_CURRENT_LIST_DIR}/../../mso-19/profiles.json")
-if(ESP_SIGROK_PUBLIC_BUILD OR NOT EXISTS "${profile_file}")
+if(ESP_MSO_PUBLIC_BUILD OR ESP_SIGROK_PUBLIC_BUILD OR NOT EXISTS "${profile_file}")
   set(profile_file "profiles.json")
 endif()
 if(CONFIG_MSO_WAVESHARE)
