@@ -62,6 +62,7 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
 <div class="toolbar">
 <label>Time / div<select id="rate"></select></label>
 <label>Volts / div<select id="gain"><option value="0">Fit</option></select></label>
+<button id="centerZero" title="Return the 0 V reference to the middle">Center 0 V</button>
 <label>Probe<select id="probe"><option value="10">10×</option><option value="1">1×</option></select></label>
 <label>Trigger<select id="source"><option>Edge</option><option>Pulse ≥</option><option>Pulse &lt;</option><option>Logic</option><option>I²C</option><option>SPI</option></select></label>
 <label>Edge<select id="edge"><option>Rising</option><option>Falling</option></select></label>
@@ -197,7 +198,9 @@ function unit(v,s){if(!Number.isFinite(v))return '—';const a=Math.abs(v);
 const time=v=>unit(v,'s'),rates=[.5,1,2,5,10,20,50,100,200,500,1000,2000,5000,10000,20000,50000,100000,200000,500000,1000000];
 rates.forEach(v=>$('rate').add(new Option(time(v/1e6))));
 $('rate').selectedIndex=10;
-[.005,.01,.02,.05,.1,.2,.5,1,2,5,10].forEach(v=>$('gain').add(new Option(v+' V',v)));
+const voltSteps=[.005,.01,.02,.05,.1,.2,.5,1,2,5,10];
+let zeroRow=4;
+voltSteps.forEach(v=>$('gain').add(new Option(v+' V',v)));
 for(let i=0;i<8;i++)$('channel').add(new Option('D'+i));
 const idx=id=>$(id).selectedIndex, num=id=>Number($(id).value);
 let profiles={},replaying=false;
@@ -265,7 +268,7 @@ function preset(rate,level){
  $('rate').selectedIndex=rate;$('probe').value='10';$('level').value=level;
  for(const id of ['source','edge','mode','ac','profile','clock','channel'])$(id).selectedIndex=0;
  $('position').value=500;$('offset').value=0;$('family').selectedIndex=5;$('width').value=50;
- $('gain').value='0';zoom=null;conditions();
+ $('gain').value='0';zeroRow=4;zoom=null;conditions();
 }
 async function burst(output,action){
  if(!confirm('Confirm only the 10× probe is connected to '+(output===1?'OUT center':'D0')+' and ground, with all other loads disconnected. Replace the generator buffer and select 3.3 V?'))return;
@@ -338,15 +341,21 @@ function draw(){
  Object.assign(f,{dt,v,m,ca});
  if(selectedZero!==ca.key){selectedZero=ca.key;$('trim').value=+(ca.zero*1000).toFixed(3)}
  const threshold=cv(f.mv/1000);
- let [left,right]=zoom||[0,1023],scale=num('gain')||Math.max(.002,analog.pp/7),center=num('gain')?cv(-f.shift):(analog.lo+analog.hi)/2;
+ const needed=Math.max(Math.abs(analog.lo),Math.abs(analog.hi))/3.75;
+ const scale=num('gain')||voltSteps.find(step=>step>=needed)||Math.max(10,needed);
+ const [left,right]=zoom||[0,1023],center=(zeroRow-4)*scale;
  const dx=1024/(right-left),x=i=>94+(i-left)*dx,y=z=>202-(z-center)*44/scale;
  plot={left,right,scale,center,dx,x,y,threshold};
  const height=$('digital').checked?650:440;
  if(canvas.height!==height)canvas.height=height;
  const c=ctx;c.clearRect(0,0,1160,height);c.lineWidth=1;c.font='16px monospace';
  for(let i=0;i<=8;i++){
-  let z=center+(4-i)*scale,h=y(z);line(94,h,1118,h,i===4?'#405361':'#20343e');
-  c.fillStyle='#b4c6cd';c.fillText(fmt(z,4),5,h+5);
+  const z=(zeroRow-i)*scale,h=26+i*44;
+  line(94,h,1118,h,i===zeroRow?'#61caff':'#20343e');
+  if(i===zeroRow){
+   c.fillStyle='#125067';c.fillRect(3,h-14,86,28);
+   c.fillStyle='#fff';c.fillText('0 V  ▶',16,h+5);
+  }else{c.fillStyle='#b4c6cd';c.fillText(fmt(z,4),5,h+5)}
  }
  const step=zoom?Math.max(1,Math.ceil((right-left)/10)):100;
  for(let i=zoom?left:12;i<=right;i+=step)line(x(i),26,x(i),height-40,'#233740');
@@ -416,9 +425,21 @@ function pointer(e,start){
  const {left,right,dx,y,center,scale,threshold}=plot;
  const i=clamp(Math.round(left+(px-94)/dx),left,right),z=center+(202-clamp(py,26,378))*scale/44;
  if(start){
+  if(px<94){
+   if(Math.abs(py-y(0))<=22){drag='zero';canvas.setPointerCapture(e.pointerId)}
+   return;
+  }
   const nearest=Math.abs(num('a')-i)<=Math.abs(num('b')-i)?'a':'b';
   drag=e.ctrlKey||idx('drag')===3||(!idx('drag')&&f.source<3&&Math.abs(y(threshold)-py)<9&&Math.abs(i-num(nearest))*dx>10)?'t':(['','a','b'][idx('drag')]||nearest);
   canvas.setPointerCapture(e.pointerId);
+ }
+ if(drag==='zero'){
+  const row=clamp(Math.round((py-26)/44),0,8);
+  if(row!==zeroRow){
+   if(!num('gain')&&voltSteps.includes(scale))$('gain').value=String(scale);
+   zeroRow=row;draw();
+  }
+  return;
  }
  if(replaying&&drag==='t')drag='a';
  if(drag==='t'){
@@ -430,9 +451,10 @@ canvas.onpointerdown=e=>pointer(e,true);canvas.onpointermove=e=>{if(drag)pointer
 canvas.onpointerup=async()=>{let apply=drag==='t';drag=null;if(apply)try{await acquire()}catch(e){$('msg').textContent=e.message}};
 canvas.onpointercancel=()=>{drag=null;draw()};
 bind('zoom',()=>{let p=[num('a'),num('b')].sort((a,b)=>a-b);if(p[0]<0||p[1]>1023||p[1]-p[0]<1||!p.every(Number.isInteger))throw Error('Choose two different samples');zoom=p;draw()});
+bind('centerZero',()=>{zeroRow=4;draw()});
 bind('full',()=>{zoom=null;draw()});
 bind('cycle',()=>{if(!f?.m.hz)throw Error('No stable period in this record');$('a').value=Math.round(f.m.rise[0]);$('b').value=Math.round(f.m.rise[1]);manual.a=manual.b=undefined;zoom=null;draw()});
-for(const id of ['a','b','gain','channel','digital','profile','clock','refhz','refpp','refdc'])$(id).oninput=()=>{delete manual[id];draw()};
+for(const id of ['a','b','gain','channel','digital','profile','clock','refhz','refpp','refdc'])$(id).oninput=()=>{if(id==='gain'&&!num(id))zeroRow=4;delete manual[id];draw()};
 for(const id of ['source','rate','width'])$(id).onchange=conditions;
 $('trim').onchange=()=>{if(f){trims[f.ca.key]=num('trim')/1000;draw()}};
 bind('clear',()=>{if(f){trims[f.ca.key]=0;selectedZero='';draw()}});

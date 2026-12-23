@@ -347,6 +347,19 @@ Panel::Action Panel::input(View &v, int x, int y) {
   Correction fit = corrected ? v.profile : Correction{};
   invalid = false;
   loginSaved = false;
+  // Capture the gesture before hit-testing toolbar buttons, even off the grid.
+  if (page == ScopeView &&
+      (drag == 3 || (!drag && x < left && y >= 56 &&
+                     abs(y - (top + zeroRow * height(digital) / 8)) <= 20))) {
+    drag = 3;
+    int row = std::clamp(int(lroundf(8.f * (y - top) / height(digital))), 0, 8);
+    if (row != zeroRow && !scale) {
+      for (scale = 1; scale < 10 && scales[scale] < division; scale++) {
+      }
+    }
+    zeroRow = row;
+    return None;
+  }
   if (page == Networks || page == Keyboard || page == ForgetConfirm)
     return wifiInput(x, y);
   if (y < 56) {
@@ -379,6 +392,7 @@ Panel::Action Panel::input(View &v, int x, int y) {
       return None;
     page = ScopeView;
     scale = 0;
+    zeroRow = 4;
     digital = cursors = false;
     v.settings = Settings{};
     v.settings.rate = 9;
@@ -503,7 +517,7 @@ Panel::Action Panel::input(View &v, int x, int y) {
       break;
     case 4:
       scale = 0;
-      center = 0;
+      zeroRow = 4;
       cursors = false;
       break;
     }
@@ -553,7 +567,7 @@ Panel::Action Panel::input(View &v, int x, int y) {
   } else if (y >= top && y <= top + height(digital) && s.source < Logic) {
     s.mv = lroundf(
         1000 *
-        fit.factory(center +
+        fit.factory((zeroRow - 4) * division +
                     division * 8 * (.5f - float(y - top) / height(digital))));
   } else
     return None;
@@ -748,17 +762,17 @@ void Panel::draw(const View &v, Color *fb) {
   }
   int h = height(digital);
   if (!scale && !f) {
-    center = 0;
     division = s.probe * .1f;
   }
   if (f) {
     Stats m(*f);
     m.hz *= clockRatio;
     if (!scale) {
-      center = (m.lo + m.hi) / 2;
+      // Fit around the fixed reference, including DC and one-sided signals.
+      float peak = std::max(fabsf(m.lo), fabsf(m.hi));
       division = scales[10];
       for (int k = 1; k <= 10; k++)
-        if (scales[k] * 6 >= std::max(m.hi - m.lo, f->scale * 6)) {
+        if (scales[k] >= std::max(peak / 3.75f, f->scale)) {
           division = scales[k];
           break;
         }
@@ -790,10 +804,7 @@ void Panel::draw(const View &v, Color *fb) {
                              : v.state);
   if (scale)
     division = scales[scale];
-  // Align auto-fit to whole divisions so noise doesn't shift every label.
-  // Six divisions of signal leave room for the half-division adjustment.
-  if (!scale)
-    center = roundf(center / division) * division;
+  const float center = (zeroRow - 4) * division;
   const int half = div_us_half(s.rate);
   // Each grid interval spans 100 samples. Use one unit across the axis.
   const char *unit = half < 2        ? "ns"
@@ -816,12 +827,16 @@ void Panel::draw(const View &v, Color *fb) {
     float value = center + (4 - i) * division;
     if (fabsf(value) < .0005f)
       value = 0;
-    c.box(left, y, span + 1, 1, value == 0 ? axis : grid);
-    if (!digital || i % 2 == 0) {
+    c.box(left, y, span + 1, 1, i == zeroRow ? blue : grid);
+    if (i == zeroRow) {
+      c.box(4, y - 11, 65, 22, active);
+      c.label(36, y, white, "0 V");
+      for (int j = 0; j < 10; ++j)
+        c.box(69 + j, y - 9 + j, 1, 19 - 2 * j, blue);
+    } else if (!digital || i % 2 == 0) {
       c.box(left - 5, y, 5, 1, axis);
       int digits = division >= 1 ? 0 : division >= .1f ? 1 : 2;
-      if (scale)
-        digits = 2;
+
       c.label(37, y, yellow, digits == 2 && value <= -10 ? "%.*fV" : "%.*f V",
               digits, value);
     }

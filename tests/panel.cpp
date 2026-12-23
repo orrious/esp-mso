@@ -65,6 +65,35 @@ int main(int argc, char **argv) {
     assert(q.input(test, 510, 29) == Panel::Apply && !test.settings.output);
   }
   {
+    Panel z;
+    View t = v;
+    auto original = t.settings;
+    z.draw(t, buf);
+    assert(z.zeroRow == 4);
+    Frame shifted = f;
+    shifted.shift += 3.3f;
+    t.frame = &shifted;
+    z.draw(t, buf);
+    assert(z.zeroRow == 4);
+    z.cursors = true;
+    assert(z.input(t, 30, 200) == Panel::None && z.drag == 3);
+    assert(z.input(t, 300, 266) == Panel::None && z.zeroRow == 6 && z.scale);
+    assert(z.input(t, 750, 475) == Panel::None && z.zeroRow == 8);
+    assert(z.input(t, 750, 12) == Panel::None && z.zeroRow == 0);
+    z.input(t, 35, 266);
+    z.drag = 0;
+    z.draw(t, buf);
+    assert(z.zeroRow == 6 && t.settings == original && z.a == 260 &&
+           z.b == 760);
+    z.cursors = false;
+    assert(z.input(t, 300, 266) == Panel::Apply && t.settings.mv == 0);
+    z.digital = true;
+    z.draw(t, buf);
+    assert(z.input(t, 300, 164) == Panel::Apply && t.settings.mv == 0);
+    z.input(t, 700, 440);
+    assert(z.zeroRow == 4 && !z.scale);
+  }
+  {
     Panel axes;
     View test = v;
     for (int rate = 0; rate < 20; rate++) {

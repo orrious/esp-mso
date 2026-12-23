@@ -29,6 +29,14 @@ setImmediate(async()=>{
  assert.equal(run('f.d[0]'),255);
  assert.equal(run('f.dt'),.00001);
  assert.equal(run('f.v.length'),1024);
+ assert.equal(run('plot.y(0)'),202);
+ run('canvas.getBoundingClientRect=()=>({left:0,top:0,width:1160,height:canvas.height});canvas.setPointerCapture=()=>{}');
+ run('canvas.onpointerdown({clientX:44,clientY:202});canvas.onpointermove({clientX:270,clientY:290});canvas.onpointerup()');
+ assert.equal(run('plot.y(0)'),290);
+ assert.equal(posted,undefined);
+ await env.poll();assert.equal(run('plot.y(0)'),290);
+ await $('centerZero').onclick();assert.equal(run('plot.y(0)'),202);
+ $('gain').value='0';$('gain').oninput();
  assert.match($('detail').textContent,/1 ms\/div/);
  $('clock').selectedIndex=1;run('draw()');assert.equal(run('f.dt'),.00001/.9999769);
  $('profile').selectedIndex=1;run('draw()');assert(Math.abs(run('f.v[1]')+.08664)<.001);
