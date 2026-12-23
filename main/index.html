@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP-Sigrok · MSO-19</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:16px;max-width:1280px;background:#10181f;color:#ecf3f6;font:14px/1.4 system-ui}
+header,.row,.toolbar,.meters{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{margin-bottom:16px}h1{font-size:19px;letter-spacing:.04em;margin:0 auto 0 0}h1 b,output,#status{color:#63e6c6}
+button,input,select{font:inherit;color:inherit;background:#1a2934;border:1px solid #39505e;padding:7px;border-radius:6px;min-height:36px}
+button{cursor:pointer;font-weight:600;padding-inline:13px}button:hover,summary:hover{border-color:#63e6c6;color:#80ffde}
+button:disabled{opacity:.45}#run{background:#63e6c6;color:#092423}#stop{color:#ff9b91}
+.toolbar,.row{align-items:end;margin:10px 0}label{display:grid;gap:4px;color:#b0c5d1;font-size:13px}
+input{width:92px}input[type=checkbox]{min-height:auto;width:auto}#word{width:min(330px,85vw);font:14px monospace}
+canvas{width:100%;display:block;touch-action:none;cursor:crosshair;background:#061016;border:1px solid #314957;border-radius:8px}
+.meters{margin:10px 0;gap:8px 20px;font:14px/1.6 monospace;color:#ffda81}
+#cursors{color:#99d2fa;white-space:pre-wrap;font:13px/1.7 monospace}
+details{border-top:1px solid #344955;padding:10px 0}summary{cursor:pointer;font-weight:600}
+#msg,#out{color:#ffb390}#msg:empty{display:none}#detail,p{color:#9ab3c1;margin:6px 0}
+#meta{margin:5px 0;display:flex;gap:14px;flex-wrap:wrap;font:13px/1.5 monospace}
+[hidden]{display:none!important}
+@media(max-width:640px){body{padding:8px}.row,.toolbar,header{gap:6px}button,select,input{padding:6px}input{width:80px}.meters{gap:3px 12px}}
+nav{display:flex;border-bottom:1px solid #314957;margin-bottom:12px}
+nav button{border:0;border-bottom:3px solid transparent;background:none;color:#9ab3c1;border-radius:0;padding:9px 15px}
+nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
+.pgHead>div,#pgSummary,#pgDuration{margin-right:auto}
+.pgHead h2{margin:0;font-size:20px}
+.pgBox{background:#14232e;border:1px solid #304958;border-radius:9px;padding:4px 14px}
+#pg .row{align-items:end;gap:8px 12px}
+#pg .pgHead{align-items:center;margin:14px 0}
+#pgStart,#buildPattern{color:#06271f;background:#63e6c6}
+#pgStop{color:#ff9b91;border-color:#995f58}
+#pg input,#pg select{font-size:14px}
+#pgTitle,#pgSummary,#pgDuration{align-self:center}
+#pgSummary,.pgInfo,#pgDuration{font:13px/1.5 monospace;color:#b0ccdb}
+.pgGrid{display:grid;grid-template-columns:86px minmax(0,1fr);background:#061016;border:1px solid #314957;border-radius:9px;overflow:hidden}
+#timing{height:320px;border:0;border-radius:0;min-width:0}
+#pgLanes{padding-top:32px}
+#pgLanes label{display:flex;align-items:center;height:36px;padding-left:10px;gap:7px;cursor:pointer;font:bold 14px monospace}
+#pgLanes input{accent-color:#63e6c6;width:17px;height:17px}
+#pgPan,#pgBytes{width:100%;accent-color:#63e6c6}
+#pgBytes{font:14px/1.6 monospace;color:#c8e3ef;background:#061016;border:1px solid #314957;padding:10px;resize:vertical}
+.pgInfo{display:flex;justify-content:space-between;gap:15px;margin:8px 0;flex-wrap:wrap}
+#pgMask{color:#63e6c6}
+#payload{width:170px}
+#pgState[data-live=true]{color:#ffcb72}
+#msg{position:sticky;top:0;background:#30241e;z-index:2;padding:8px}
+@media(max-width:650px){.pgGrid{grid-template-columns:65px minmax(0,1fr)}#pg .row{gap:8px}#pgSummary{width:100%}.pgBox{padding:3px 8px}#pgTitle{display:none}}
+#listing .row{border-bottom:1px solid #314957;padding-bottom:8px;align-items:center}
+#listing strong,#recordInfo,#space{margin-right:auto}
+#libTab{margin-left:auto}#replayBar{padding:10px 0;color:#ffda81}
+@media(max-width:480px){.pgHead>div{width:100%}nav button{font-size:12px;padding:8px 6px}#listing button{font-size:12px}}
+</style>
+<header><h1><b>ESP</b>-Sigrok</h1><span id="battery">Battery —</span><output id="status">Connecting…</output>
+<button id="run">Run</button><button id="single">Single</button><button id="stop">Stop</button><button id="freeze">Freeze</button><button id="csv" disabled>CSV</button></header>
+<nav aria-label="Workspace"><button id="scopeTab" aria-pressed="true">Oscilloscope</button><button id="pgTab" aria-pressed="false">Pattern Generator</button><button id="libTab" aria-pressed="false">Library</button></nav>
+<div id="msg" role="alert"></div>
+<main id="scopeView">
+<div id="replayBar" hidden>Replay · <span id="replayName"></span> <button id="backLive">Return to live</button></div>
+<div class="toolbar">
+<label>Time / div<select id="rate"></select></label>
+<label>Volts / div<select id="gain"><option value="0">Fit</option></select></label>
+<label>Probe<select id="probe"><option value="10">10×</option><option value="1">1×</option></select></label>
+<label>Trigger<select id="source"><option>Edge</option><option>Pulse ≥</option><option>Pulse &lt;</option><option>Logic</option><option>I²C</option><option>SPI</option></select></label>
+<label>Edge<select id="edge"><option>Rising</option><option>Falling</option></select></label>
+<label>Level (V)<input id="level" type="number" step=".001" value="0"></label>
+<label>Mode<select id="mode"><option>Auto</option><option>Normal</option></select></label>
+<button id="half">Midpoint</button><button id="apply">Apply</button><button id="tests">Test outputs</button>
+<label><span><input type="checkbox" id="digital" checked> D0–D7</span></label>
+</div>
+<div class="row" id="conditions" hidden>
+<label id="pulse">Width (samples)<input id="width" type="number" min="4" max="255" value="50"></label>
+<label id="pattern">Match bits (0, 1, X)<input id="word" value="XXXXXXX1" maxlength="35"></label>
+<label id="spi">SPI mode<select id="busmode"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+<span id="hint"></span></div>
+<div id="meta"><span id="detail"></span><span id="out"></span></div>
+<canvas width="1160" height="650" aria-label="Analog and digital waveforms with draggable threshold and cursors"></canvas>
+<div id="stats" class="meters">Waiting for samples</div>
+<div id="cursors"></div>
+<div class="row"><label>Drag<select id="drag"><option>Nearest cursor</option><option>A</option><option>B</option><option>Trigger</option></select></label>
+<label>A sample<input id="a" type="number" min="0" max="1023" value="400"></label>
+<label>B sample<input id="b" type="number" min="0" max="1023" value="600"></label>
+<button id="cycle">Mark period</button><button id="zoom">Zoom A–B</button><button id="full">Full record</button>
+<label>Measure<select id="channel"><option>Analog</option></select></label></div>
+<p>Drag A or B to snap to samples. Shift-drag sets voltage independently. Drag the dashed level or Ctrl-click to set trigger time and voltage. Run or Single applies the controls.</p>
+<details><summary>Inputs, trigger position and setup</summary>
+<div class="row">
+<label>Coupling<select id="ac"><option>DC</option><option>AC</option></select></label>
+<label>Offset (V)<input id="offset" type="number" value="0" step=".001"></label>
+<label>Trigger sample<input id="position" type="number" min="-32750" max="1000" value="500"></label>
+<label>Logic family<select id="family"><option>1.2 V</option><option>1.5 V</option><option>1.8 V</option><option>2.5 V</option><option>3.0 V</option><option selected>3.3 / 5 V</option></select></label>
+<button id="save">Save setup</button><button id="load">Load setup</button><input id="file" type="file" accept=".json" hidden></div>
+<p>Negative position delays acquisition. T is the requested sample. Logic names select a shared DAC setting, not the measured switching voltage. Setup files exclude outputs and calibration.</p></details>
+<details><summary>Calibration and references</summary>
+<div class="row">
+<label>Voltage<select id="profile"><option>Factory</option><option>User</option></select></label>
+<label>Clock<select id="clock"><option>Nominal</option><option>Corrected</option></select></label>
+<label>Trim (mV)<input type="number" step=".001" value="0" id="trim"></label>
+<button id="zero">Zero trace</button><button id="clear">Clear zero</button>
+<label>Reference Hz<input id="refhz" type="number" min="0"></label><label>Reference Vpp<input id="refpp" type="number" min="0"></label><label>DC ref (V)<input id="refdc" type="number"></label>
+</div><p id="cal"></p><output id="diff"></output></details>
+<details id="outputs"><summary>Test outputs · OUT BNC, D0 and GPIO4</summary>
+<p>Use only an isolated 10× probe and common ground. Disconnect other loads and logic leads. Live OUT or D0 loads a finite 1 kHz pattern per capture and selects the 3.3 V family. Stop before rewiring. Test modes expire after three minutes.</p>
+<div class="row"><button id="bnc">Live OUT · 1 kHz</button><button id="d0">Live D0 · 1 kHz</button><button id="check">D0 single</button><button id="off">Stop all</button></div>
+<section id="fixture"><p>GPIO4 → 1 kΩ → test node → 10 µF → GND. Probe the node. D0 can load it. Use the DVM for actual voltages.</p>
+<div class="row"><label>PWM (0–3072)<input type="number" id="pwm" min="0" max="3072" value="1024"></label><button id="dc">Set GPIO4 PWM</button><button id="rc">10 Hz RC trace</button><button id="release">Release GPIO4</button></div></section></details>
+</main>
+<main id="pg" hidden>
+ <div class="row pgHead">
+  <div><h2>Pattern Generator</h2><output id="pgState" aria-live="polite">Waiting for instrument</output></div>
+  <button id="pgLoad">Open pattern</button><input type="file" id="pgFile" accept=".json" hidden>
+  <button id="pgSave">Save pattern</button>
+ </div>
+ <div class="pgBox">
+  <div class="row">
+   <label>Preset<select id="kind"><option>Square wave</option><option>Counter</option><option>Hexadecimal</option><option>Binary</option><option>SPI</option><option>I²C</option></select></label>
+   <label>Word clock<select id="clockHz"><option value="100000">100 kHz</option><option value="1000000">1 MHz</option><option value="10000000">10 MHz</option></select></label>
+   <label id="freqBox">Frequency (Hz)<input id="freq" type="number" value="1000" min="100" max="5000000"></label>
+   <label id="dutyBox">Duty (%)<input id="duty" type="number" value="50" step="any" min="0" max="100"></label>
+   <label id="targetBox">Channel<select id="target"></select></label>
+   <label id="countBox">Start byte<input type="number" id="firstByte" value="0" min="0" max="255"></label>
+   <label id="countLen">Steps<input type="number" id="countN" value="256" min="2" max="1000"></label>
+   <label id="spiBox">SPI mode<select id="spiMode"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+   <label id="busBox">Bytes (hex)<input id="payload" value="96 3A" maxlength="120"></label>
+   <button id="buildPattern">Generate</button><button id="laneSquare">Set lane</button>
+  </div>
+  <p id="pgHint"></p>
+ </div>
+ <div class="row">
+  <strong id="pgTitle">Timing editor</strong><span id="pgSummary"></span>
+  <button id="pgAll">All</button><button id="pgNone">None</button>
+  <label>Words<input id="pgLength" type="number" min="2" max="1000" value="100"></label>
+  <button id="pgResize">Resize</button>
+  <label>View<select id="pgZoom"><option value="0">Fit</option><option>128</option><option>64</option><option>32</option><option>16</option></select></label>
+ </div>
+ <div class="pgGrid"><div id="pgLanes"></div><canvas id="timing" aria-label="D0 to D7 timing editor. Use the byte editor below for keyboard entry."></canvas></div>
+ <input type="range" id="pgPan" min="0" max="0" value="0" aria-label="First visible word" hidden>
+ <div class="pgInfo"><span id="pgPosition">Click or drag along a lane to paint bits. Check a lane to enable its output.</span><span id="pgMask"></span></div>
+ <details id="bytePanel"><summary>Edit words in hex or binary</summary>
+  <div class="row"><label>Notation<select id="radix"><option value="16">Hexadecimal</option><option value="2">Binary</option></select></label><button id="pgApply">Apply words</button><button id="pgRevert">Discard text edits</button><span>One byte per tick, D7 … D0</span></div>
+  <textarea id="pgBytes" rows="4" spellcheck="false" aria-label="Pattern bytes"></textarea>
+ </details>
+ <div class="pgBox">
+  <div class="row"><label>Playback<select id="playMode"><option value="burst">Burst</option><option value="continuous">Continuous</option></select></label>
+   <label id="pgLoopBox">Repeats<input type="number" id="loops" min="1" max="127" value="1"></label>
+   <output id="pgDuration"></output><button id="pgStart" disabled>▶ Start</button><button id="pgStop">■ Stop</button>
+  </div>
+  <p>3.3 V family · Isolated test leads only. Stop before rewiring. Closing this page does not stop output. Automatic cutoff after 3 minutes.</p>
+ </div>
+</main>
+<main id="library" hidden>
+ <h2>Capture library</h2>
+ <div class="pgBox">
+  <div class="row"><strong id="recordInfo">Waiting for capture</strong><button id="snapshot">Freeze latest</button><button id="savePC">Download capture</button><button id="openPC">Open file</button><input id="uploadPC" type="file" accept=".json,.mso,.cal,.pat" hidden></div>
+  <p>Open a capture for read-only replay, a Phosphor pattern for editing, or profiles.json for calibration. Replay keeps the original samples and never drives outputs.</p>
+ </div>
+ <section id="sdArea" hidden>
+  <div class="row"><h3>SD card</h3><output id="space">Unmounted</output><button id="mount">Mount</button><button id="refreshCard">Refresh</button><button id="eject">Eject</button></div>
+  <div class="row"><label>File name<input id="baseName" maxlength="8" placeholder="SCOPE001"></label>
+  <button id="toCard">Save capture</button><button id="patternCard">Save pattern</button><button id="calCard">Save corrections</button></div>
+  <p>FAT32 · /SIGROK · Use up to eight letters, digits, hyphens or underscores. Eject before removing the card.</p>
+  <div id="listing"></div>
+ </section>
+ <h3>Phosphor corrections</h3>
+ <div class="row"><button id="loadProfiles">Import profiles.json</button><button id="saveProfiles">Export profiles.json</button><output id="profileState"></output></div>
+ <p>Corrections follow the serial number. Select User and the corrected clock independently in Calibration and references. Reload other open viewers after importing.</p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)), mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+const fmt=(v,n=4)=>Number.isFinite(v)?Number(v.toPrecision(n)).toString():'—';
+function unit(v,s){if(!Number.isFinite(v))return '—';const a=Math.abs(v);
+ const [m,p]=a===0?[1,'']:a<1e-6?[1e9,'n']:a<.001?[1e6,'µ']:a<1?[1e3,'m']:a>=1e6?[1e-6,'M']:a>=1000?[.001,'k']:[1,''];
+ return fmt(v*m,7)+' '+p+s}
+const time=v=>unit(v,'s'),rates=[.5,1,2,5,10,20,50,100,200,500,1000,2000,5000,10000,20000,50000,100000,200000,500000,1000000];
+rates.forEach(v=>$('rate').add(new Option(time(v/1e6))));
+$('rate').selectedIndex=10;
+[.005,.01,.02,.05,.1,.2,.5,1,2,5,10].forEach(v=>$('gain').add(new Option(v+' V',v)));
+for(let i=0;i<8;i++)$('channel').add(new Option('D'+i));
+const idx=id=>$(id).selectedIndex, num=id=>Number($(id).value);
+let profiles={},replaying=false;
+let f,hold=false,initialized=false,serial='',zoom=null,drag=null,plot,selectedZero='';
+const trims={},manual={},indices=['rate','gain','probe','source','edge','mode','ac','family','busmode'];
+function conditions(){
+ const k=idx('source');
+ $('conditions').hidden=!k;$('pulse').hidden=k>2;$('pattern').hidden=k<3;$('spi').hidden=k!==5;
+ $('edge').disabled=k>3;$('level').disabled=k>=3;
+ $('edge').options[0].text=k===3?'Enter':'Rising';$('edge').options[1].text=k===3?'Leave':'Falling';
+ $('hint').textContent=k<3?time(num('width')*rates[idx('rate')]/1e8):k===3?'D7 … D0':(k===4?'D4 clock · D5 data':'D0 select · D1 clock · D2 SI')+' · 1–4 bytes, MSB first';
+}
+function pattern(text,serial){
+ let bits=text.toUpperCase().replace(/\s/g,'');
+ if(!/^[01X]{8}$/.test(bits)&&!(serial&&/^(?:[01X]{8}){1,4}$/.test(bits)))throw Error('Enter whole bytes of 0, 1 or X.');
+ if(!/[01]/.test(bits))throw Error('Specify at least one bit.');
+ if(serial)while(bits.endsWith('XXXXXXXX'))bits=bits.slice(0,-8);
+ bits=bits.padStart(32,'X');
+ return [parseInt(bits.replaceAll('X','0'),2),parseInt(bits.replace(/[01]/g,'0').replaceAll('X','1'),2)];
+}
+function unpack(word,mask,k){
+ let bits='';for(let i=31;i>=0;i--)bits+=(mask>>>i)&1?'X':(word>>>i)&1;
+ if(k===3)return bits.slice(-8);
+ while(bits.startsWith('XXXXXXXX')&&bits.length>8)bits=bits.slice(8);
+ return bits;
+}
+function calibration(probe,device=serial){
+ const entry=profiles[device]?.[probe],user=idx('profile')&&entry&&entry.enabled!==false;
+ const key=[device,probe,!!user].join('/');
+ return {key,gain:user?entry.gain:1,offset:user?entry.offset:0,zero:trims[key]||0,
+ ppm:idx('clock')?profiles[device]?.clock_ppm||0:0,user:!!user};
+}
+function packet(action,output=0){
+ const b=new Uint8Array(25),view=new DataView(b.buffer),probe=num('probe'),k=idx('source'),ca=calibration(probe);
+ const physical=output?1.5:k>=3?0:(num('level')+ca.zero)/ca.gain+ca.offset;
+ function integer(v,lo,hi,name){if(!Number.isInteger(v)||v<lo||v>hi)throw Error('Invalid '+name);return v}
+ b.set([idx('rate'),probe]);view.setInt16(2,integer(Math.round(physical*1000),-26000,26000,'level'),true);
+ b[4]=idx('edge');b[5]=1-idx('mode');b[6]=k;
+ view.setInt16(7,integer(num('position'),-32750,1000,'position'),true);
+ b[9]=integer(num('width'),4,255,'pulse width');b[10]=idx('family');b[11]=idx('ac');
+ view.setInt16(12,integer(Math.round(num('offset')*1000),-26000,26000,'offset'),true);
+ b[14]=idx('busmode');
+ const [word,mask]=k>=3?pattern($('word').value,k>=4):[1,0xfffffffe];
+ view.setUint32(15,word,true);view.setUint32(19,mask,true);b[23]=output;b[24]=action;
+ return b;
+}
+async function post(body){
+ if(replaying&&body.length!==1)throw Error('Return to live before changing outputs');
+ const r=await fetch('/settings',{method:'POST',headers:{'X-MSO-Control':'1',...(body.length===1054?{'X-MSO-Playback':'manual'}:{}),...(body[23]||body.length===2?{'X-MSO-Drive':'confirmed'}:{})},body,signal:AbortSignal.timeout(4000)});
+ if(!r.ok)throw Error(await r.text());$('msg').textContent='';
+}
+function bind(id,fn){$(id).onclick=async()=>{try{await fn()}catch(e){$('msg').textContent=e.message}}}
+function freeze(value){hold=value;$('freeze').textContent=hold?'Resume':'Freeze';if(hold)$('status').textContent='FROZEN';if(replaying)$('status').textContent='REPLAY'}
+async function acquire(action=1,output=0){
+ if(replaying)throw Error('Return to live before applying instrument settings');
+ await post(packet(action,output));freeze(false);$('status').textContent='ARMING';
+ if(f&&f.probe!==num('probe')){f=null;ctx.clearRect(0,0,canvas.width,canvas.height);$('csv').disabled=true;$('stats').textContent='Waiting for new probe record';$('cursors').textContent=''}
+}
+async function stop(){await post(new Uint8Array([0]));freeze(false)}
+bind('tests',()=>{$('outputs').open=true;$('outputs').scrollIntoView({block:'center'})});
+bind('run',()=>acquire());bind('single',()=>acquire(2));bind('apply',()=>acquire());
+bind('stop',stop);bind('off',stop);bind('freeze',()=>freeze(!hold));
+bind('half',()=>{if(f)$('level').value=((Math.min(...f.v)+Math.max(...f.v))/2).toFixed(3)});
+function preset(rate,level){
+ $('rate').selectedIndex=rate;$('probe').value='10';$('level').value=level;
+ for(const id of ['source','edge','mode','ac','profile','clock','channel'])$(id).selectedIndex=0;
+ $('position').value=500;$('offset').value=0;$('family').selectedIndex=5;$('width').value=50;
+ $('gain').value='0';zoom=null;conditions();
+}
+async function burst(output,action){
+ if(!confirm('Confirm only the 10× probe is connected to '+(output===1?'OUT center':'D0')+' and ground, with all other loads disconnected. Replace the generator buffer and select 3.3 V?'))return;
+ preset(action===2?10:9,1.5);await acquire(action,output);
+}
+bind('bnc',()=>burst(1,1));bind('d0',()=>burst(2,1));bind('check',()=>burst(2,2));
+async function pwm(value){
+ if(!Number.isInteger(value)||value<0||value>3074)throw Error('Invalid PWM code');
+ if(value&&!confirm('Drive GPIO4 through the isolated 1 kΩ / 10 µF fixture? Disconnect other sources.'))return;
+ await post(new Uint8Array([value&255,value>>8]));
+ if(value===3073){preset(15,1.6);try{await acquire()}catch(e){await post(new Uint8Array(2));throw e}}
+}
+bind('dc',()=>{if(num('pwm')>3072)throw Error('Maximum code is 3072');return pwm(num('pwm')||3074)});
+bind('rc',()=>pwm(3073));bind('release',()=>pwm(0));
+function crossings(v,mid,band){
+ let rise=[],fall=[],side=0,pending;
+ for(let i=0;i<v.length;i++){
+  let b=v[i],a=v[i-1];
+  if(!side){side=b<=mid-band?-1:b>=mid+band?1:0;continue}
+  if(side<0?a<=mid&&b>mid:a>=mid&&b<mid)pending=i-1+(mid-a)/(b-a);
+  if(side<0?b>=mid+band:b<=mid-band){
+   if(pending!=null)(side<0?rise:fall).push(pending);
+   pending=null;side=-side;
+  }
+ }
+ return {rise,fall};
+}
+// Do not infer an edge duration from one ADC interval.
+function edgeTime(v,edges,low,high,dt,up){
+ const times=[];
+ const sign=up?1:-1, start=sign*(up?low:high),end=sign*(up?high:low);
+ for(const mid of edges){
+  let a=Math.floor(mid),b=a+1;
+  while(a>=0&&sign*v[a]>start)a--;
+  while(b<v.length&&sign*v[b]<end)b++;
+  if(a<0||b>=v.length||b-a<3)continue;
+  const t0=a+(start-sign*v[a])/(sign*(v[a+1]-v[a]));
+  const t1=b-1+(end-sign*v[b-1])/(sign*(v[b]-v[b-1]));
+  if(t1-t0>=2)times.push((t1-t0)*dt);
+ }
+ return times.sort((a,b)=>a-b)[Math.floor(times.length/2)];
+}
+function measure(v,dt,floor){
+ const lo=Math.min(...v),hi=Math.max(...v),pp=hi-lo,avg=mean(v),rms=Math.sqrt(mean(v.map(x=>x*x)));
+ const result={lo,hi,pp,avg,rms,rise:[],fall:[]};
+ if(pp<floor)return result;
+ const {rise,fall}=crossings(v,(lo+hi)/2,pp*.15);
+ Object.assign(result,{rise,fall,
+  tr:edgeTime(v,rise,lo+.1*pp,hi-.1*pp,dt,true),
+  tf:edgeTime(v,fall,lo+.1*pp,hi-.1*pp,dt,false)});
+ if(rise.length<3)return result;
+ const periods=rise.slice(1).map((x,i)=>x-rise[i]),typical=periods.slice().sort((a,b)=>a-b)[Math.floor(periods.length/2)];
+ if(typical<8||periods.some(p=>Math.abs(p-typical)>typical*.1))return result;
+ const highs=rise.slice(0,-1).map((x,i)=>fall.find(y=>y>x&&y<rise[i+1])-x);
+ const period=mean(periods)*dt,high=mean(highs)*dt;
+ return {...result,period,hz:1/period,high,low:period-high,duty:high/period*100};
+}
+function line(x,y,a,b,color,dash=[]){
+ ctx.setLineDash(dash);ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke();ctx.setLineDash([]);
+}
+function draw(){
+ if(!f)return;
+ const ca=calibration(f.probe,f.serial),dt=f.half/2e8/(1+ca.ppm/1e6);
+ const cv=x=>(x-ca.offset)*ca.gain-ca.zero;
+ const v=f.raw.map(cv),d=f.d, ch=idx('channel');
+ const analog=measure(v,dt,8*f.scale*ca.gain);
+ const m=ch?measure(d.map(x=>(x>>(ch-1))&1),dt,.5):analog;
+ const clipped=f.clip&&!ch;
+ if(clipped)for(const key of ['period','hz','duty','high','low'])delete m[key];
+ Object.assign(f,{dt,v,m,ca});
+ if(selectedZero!==ca.key){selectedZero=ca.key;$('trim').value=+(ca.zero*1000).toFixed(3)}
+ const threshold=cv(f.mv/1000);
+ let [left,right]=zoom||[0,1023],scale=num('gain')||Math.max(.002,analog.pp/7),center=num('gain')?cv(-f.shift):(analog.lo+analog.hi)/2;
+ const dx=1024/(right-left),x=i=>94+(i-left)*dx,y=z=>202-(z-center)*44/scale;
+ plot={left,right,scale,center,dx,x,y,threshold};
+ const height=$('digital').checked?650:440;
+ if(canvas.height!==height)canvas.height=height;
+ const c=ctx;c.clearRect(0,0,1160,height);c.lineWidth=1;c.font='16px monospace';
+ for(let i=0;i<=8;i++){
+  let z=center+(4-i)*scale,h=y(z);line(94,h,1118,h,i===4?'#405361':'#20343e');
+  c.fillStyle='#b4c6cd';c.fillText(fmt(z,4),5,h+5);
+ }
+ const step=zoom?Math.max(1,Math.ceil((right-left)/10)):100;
+ for(let i=zoom?left:12;i<=right;i+=step)line(x(i),26,x(i),height-40,'#233740');
+ const hasT=f.label==='TRIGGERED',origin=hasT?f.pos:0;
+ for(let j=0;j<=4;j++){
+  let i=Math.round(left+(right-left)*j/4);
+  c.fillStyle='#adbfcd';c.textAlign=j===0?'left':j===4?'right':'center';c.fillText(time((i-origin)*dt),x(i),height-12);
+ }
+ c.textAlign='left';c.lineWidth=2;
+ c.save();c.beginPath();c.rect(94,26,1024,352);c.clip();
+ if(f.source<3)line(94,y(threshold),1118,y(threshold),'#ff9e65',[8,7]);
+ c.strokeStyle='#ffdc75';c.beginPath();
+ for(let i=left;i<=right;i++)c.lineTo(x(i),y(v[i]));c.stroke();
+ if(right-left<120){c.fillStyle='#ffdc75';for(let i=left;i<=right;i++)c.fillRect(x(i)-2,y(v[i])-2,4,4)}
+ c.restore();
+ if(hasT&&f.pos>=left&&f.pos<=right){
+  line(x(f.pos),26,x(f.pos),height-42,'#ff9e65',[5,7]);c.fillStyle='#ff9e65';c.fillText('T',x(f.pos)-5,19)
+ }
+ if($('digital').checked)for(let bit=0;bit<8;bit++){
+  const h=418+bit*27;c.fillStyle=ch===bit+1?'#ffe07f':'#69e6ce';c.fillText('D'+bit,38,h);
+  c.strokeStyle=c.fillStyle;c.beginPath();
+  for(let i=left;i<=right;i++){let z=h-16*((d[i]>>bit)&1);c.lineTo(x(i),z);c.lineTo(x(Math.min(i+1,right)),z)}
+  c.stroke();
+ }
+ const [a,b]=['a','b'].map((id,j)=>{
+  const i=clamp(Math.round(num(id)),0,1023),z=manual[id]??v[i],color=j?'#ff9ec8':'#8ccaff';
+  if(i>=left&&i<=right){
+   line(x(i),26,x(i),height-40,color);c.fillStyle=color;c.fillText(id.toUpperCase(),x(i)+5,20);
+   if(y(z)>=26&&y(z)<=378){line(94,y(z),1118,y(z),color,[2,7]);c.fillRect(x(i)-4,y(z)-4,8,8)}
+  }
+  return {i,z,text:id.toUpperCase()+'  '+time((i-origin)*dt)+'   '+fmt(z,6)+' V   '+d[i].toString(2).padStart(8,'0')};
+ });
+ const delta=(b.i-a.i)*dt;
+ $('cursors').textContent=a.text+'     '+b.text+'\nΔt '+time(delta)+'    ΔV '+fmt(b.z-a.z,6)+' V    1/|Δt| '+unit(1/Math.abs(delta),'Hz');
+ $('detail').textContent='#'+f.id+' · '+f.label+' · '+time(step*dt)+'/div · '+unit(1/dt,'Sa/s')+' · '+fmt(scale)+' V/div · '+f.probe+'× · '+(f.ac?'AC':'DC')+' · '+(f.source<3?fmt(threshold)+' V '+(f.fall?'↓':'↑'):'digital')+(f.clip?' · ADC CLIPPED':'')+(hasT?' · T '+f.pos:' · sample 0 origin');
+ const fields=[unit(analog.pp,'V')+' pp',fmt(analog.lo)+'…'+fmt(analog.hi)+' V',unit(analog.avg,'V')+' mean',unit(analog.rms,'V')+' RMS',
+ (ch?'D'+(ch-1):'A')+' '+unit(m.hz,'Hz'),'Period '+time(m.period),'Duty '+fmt(m.duty)+(m.duty?'%':''),'High '+time(m.high),'Low '+time(m.low)];
+ if(!ch&&!clipped){
+  fields.push('Rise 10–90% '+time(m.tr),'Fall 90–10% '+time(m.tf));
+  if(f.rc&&m.tr&&m.tf)fields.push('RC τ ≈ '+time((m.tr+m.tf)/(2*Math.log(9))));
+ }
+ if(!m.hz)fields.push(clipped?'Clipped':m.rise.length<3?'Need 3 rising crossings':'Unstable or undersampled');
+ if(f.output===1||f.output===2){
+  const match=mean(v.map((val,i)=>Number((f.raw[i]>1.5)===!!(d[i]&1))));
+  if(f.output===2)fields.push('D0 agreement '+fmt(match*100)+'%');
+  let changes=[],edges=[...analog.rise,...analog.fall].sort((a,b)=>a-b);
+  for(let j=0;j+1<edges.length;j++){
+   let a=Math.ceil(edges[j]),b=Math.ceil(edges[j+1]),k=Math.round(.00001/dt),w=Math.round(.00005/dt);
+   if(k&&w&&b-a>2*(k+w))changes.push((mean(v.slice(a+k,a+k+w))-mean(v.slice(b-k-w,b-k)))*Math.sign(v[a+k]-v[b]));
+  }
+  if(changes.length>=8)fields.push('Early − late '+unit(mean(changes),'V'));
+  const de=d.map((x,i)=>i&&((x^d[i-1])&1)?i:0).filter(Boolean);
+  const stable=de.length>=9&&de.slice(1).every((x,i)=>Math.abs(x-de[i]-.0005/(f.half/2e8))<=1);
+  if(f.output===2)fields.push(stable&&!f.clip&&f.label==='TRIGGERED'&&Math.abs(analog.hz-1000)<10&&match>.95&&Math.abs(analog.lo)<.5&&Math.abs(analog.hi-3.3)<.5?'D0 check OK':'Check D0');
+ }
+ $('stats').replaceChildren(...fields.map(t=>{let e=document.createElement('span');e.textContent=t;return e}));
+ $('cal').textContent=(f.serial||'Simulation')+' · '+(ca.user?'User DC fit '+(profiles[f.serial][f.probe].range_v?.join('–')||'')+' V':'Factory')+' · '+ca.ppm+' ppm';
+ let refs=[];
+ for(let [id,val,u] of [['refhz',m.hz,'Hz'],['refpp',analog.pp,'Vpp'],['refdc',analog.avg,'V DC']]){
+  if($(id).value!==''&&!f.clip&&Number.isFinite(val)){let diff=val-num(id);refs.push(fmt(diff,6)+' '+u+(num(id)?' ('+fmt(diff/num(id)*100)+'%)':''))}
+ }
+ $('diff').textContent=refs.join(' · ');
+}
+function pointer(e,start){
+ if(!f||!plot)return;
+ const rect=canvas.getBoundingClientRect(),px=(e.clientX-rect.left)*1160/rect.width,py=(e.clientY-rect.top)*canvas.height/rect.height;
+ const {left,right,dx,y,center,scale,threshold}=plot;
+ const i=clamp(Math.round(left+(px-94)/dx),left,right),z=center+(202-clamp(py,26,378))*scale/44;
+ if(start){
+  const nearest=Math.abs(num('a')-i)<=Math.abs(num('b')-i)?'a':'b';
+  drag=e.ctrlKey||idx('drag')===3||(!idx('drag')&&f.source<3&&Math.abs(y(threshold)-py)<9&&Math.abs(i-num(nearest))*dx>10)?'t':(['','a','b'][idx('drag')]||nearest);
+  canvas.setPointerCapture(e.pointerId);
+ }
+ if(replaying&&drag==='t')drag='a';
+ if(drag==='t'){
+  $('level').value=z.toFixed(3);if(e.ctrlKey)$('position').value=Math.min(1000,i);
+  draw();line(94,y(z),1118,y(z),'#fff0a0',[6,4]);
+ }else if(drag){$(drag).value=i;manual[drag]=e.shiftKey?z:undefined;draw()}
+}
+canvas.onpointerdown=e=>pointer(e,true);canvas.onpointermove=e=>{if(drag)pointer(e,false)};
+canvas.onpointerup=async()=>{let apply=drag==='t';drag=null;if(apply)try{await acquire()}catch(e){$('msg').textContent=e.message}};
+canvas.onpointercancel=()=>{drag=null;draw()};
+bind('zoom',()=>{let p=[num('a'),num('b')].sort((a,b)=>a-b);if(p[0]<0||p[1]>1023||p[1]-p[0]<1||!p.every(Number.isInteger))throw Error('Choose two different samples');zoom=p;draw()});
+bind('full',()=>{zoom=null;draw()});
+bind('cycle',()=>{if(!f?.m.hz)throw Error('No stable period in this record');$('a').value=Math.round(f.m.rise[0]);$('b').value=Math.round(f.m.rise[1]);manual.a=manual.b=undefined;zoom=null;draw()});
+for(const id of ['a','b','gain','channel','digital','profile','clock','refhz','refpp','refdc'])$(id).oninput=()=>{delete manual[id];draw()};
+for(const id of ['source','rate','width'])$(id).onchange=conditions;
+$('trim').onchange=()=>{if(f){trims[f.ca.key]=num('trim')/1000;draw()}};
+bind('clear',()=>{if(f){trims[f.ca.key]=0;selectedZero='';draw()}});
+bind('zero',()=>{
+ if(!f||f.clip||Math.max(...f.raw)-Math.min(...f.raw)>20*f.scale||Math.abs(mean(f.raw))>.05*f.probe)throw Error('Use a quiet, grounded trace near 0 V');
+ if(confirm('Is the probe tip grounded to its clip?')){trims[f.ca.key]=(mean(f.raw)-f.ca.offset)*f.ca.gain;selectedZero='';draw()}
+});
+function download(name,text){
+ const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+bind('csv',()=>{
+ if(!f)return;
+ const rows=['seconds,volts,digital,factory_volts,serial,probe,frame,trigger,position,clock_ppm,sample_rate_hz,nominal_seconds_per_div,profile,gain,offset_v,trim_v,hardware_shift_v,threshold_factory_v'];
+ f.v.forEach((v,i)=>rows.push([i*f.dt,v,f.d[i],f.raw[i],f.serial,f.probe,f.id,f.label,f.pos,f.ca.ppm,1/f.dt,f.half/2e6,f.ca.user?'User':'Factory',f.ca.gain,f.ca.offset,f.ca.zero,f.shift,f.mv/1000].join(',')));
+ download('MSO-'+f.id+'.csv',rows.join('\n'));
+});
+const fields=['level','offset','position','width','word'];
+bind('save',()=>download('esp-sigrok.json',JSON.stringify({version:1,indices:indices.map(idx),fields:fields.map(id=>$(id).value),digital:$('digital').checked},null,2)));
+bind('load',()=>$('file').click());
+$('file').onchange=async e=>{
+ try{
+  const s=JSON.parse(await e.target.files[0].text());
+  if(s.version!==1||s.indices.length!==indices.length||s.fields.length!==fields.length||
+    !indices.every((id,i)=>Number.isInteger(s.indices[i])&&$(id).options[s.indices[i]])||
+    !s.fields.every(v=>typeof v==='string'&&v.length<40))throw Error('Invalid setup');
+  indices.forEach((id,i)=>$(id).selectedIndex=s.indices[i]);fields.forEach((id,i)=>$(id).value=s.fields[i]);
+  $('digital').checked=!!s.digital;conditions();packet(1);draw();$('msg').textContent='Setup loaded. Check probe and press Run or Single.';
+ }catch(e){$('msg').textContent=e.message}finally{$('file').value=''}
+};
+function decode(raw,step,shift){
+ if(raw.length!==3072)throw Error('Short record');
+ let volts=[],d=[],clip=false;
+ for(let i=0;i<3072;i+=3){
+  const adc=(raw[i]&63)|((raw[i+1]&15)<<6);
+  if(adc===0||adc===1023)clip=true;
+  volts.push((512-adc)*step-shift);d.push(((raw[i+1]>>4)&3)|((raw[i+2]&63)<<2));
+ }
+ return {raw:volts,d,clip};
+}
+async function poll(){
+ try{
+  const res=await fetch('/frame',{cache:'no-store',signal:AbortSignal.timeout(3500)});
+  const [label,...base]=res.headers.get('X-MSO').split(',');
+  const [id,rate,probe,mv,fall,auto,scale,half]=base.map(Number);
+  if(res.headers.get('X-Panel')==='LCD7'){
+    $('fixture').hidden=true;
+    $('outputs').querySelector('summary').textContent='Test outputs · OUT BNC and D0';
+  }
+  const extra=res.headers.get('X-Inputs').split(',');
+  const [source,pos,width,family,ac,offset,mode,word,mask,output,shift,,running,pwmCode,request,active]=extra.map(Number);
+  const bytes=new Uint8Array(await res.arrayBuffer());
+  if(typeof generatorStatus==='function')generatorStatus(res.headers.get('X-Generator'),active,pwmCode,label,request);
+  serial=extra[11];
+  $('battery').textContent='Battery '+(res.headers.get('X-Battery')||'—');
+  $('out').textContent=active?['','OUT 1 kHz','D0 1 kHz','Pattern'][active]:pwmCode===3074?'GPIO4 · PWM 0':pwmCode===3073?'GPIO4 · 10 Hz':pwmCode?'GPIO4 · PWM '+pwmCode:'';
+  if(typeof frameInfo==='function')frameInfo(label,id,res.headers.get('X-Panel'));
+  if(hold||drag||replaying)return;
+  if(!initialized){
+   $('rate').selectedIndex=rate;$('probe').value=probe;$('level').value=mv/1000;
+   $('edge').selectedIndex=fall;$('mode').selectedIndex=1-auto;$('source').selectedIndex=source;
+   $('position').value=pos;$('width').value=width;$('family').selectedIndex=family;$('ac').selectedIndex=ac;$('offset').value=offset/1000;$('busmode').selectedIndex=mode;
+   if(source>=3)$('word').value=unpack(word,mask,source);
+   conditions();initialized=true;
+  }
+  const stage=res.headers.get('X-Progress');
+  $('status').textContent=label+(running===0&&label!=='STOPPED'?' · idle':stage==='Waiting for trigger'?' · waiting':'');
+  if(bytes.length!==3072){if(f)$('status').textContent+=' · last trace';return}
+  if(f&&f.id===id&&f.serial===serial&&f.label===label)return;
+  if(typeof profileOptions==='function')profileOptions(serial,probe);
+  else for(const name of ['profile','clock']){$(name).options[1].disabled=!profiles[serial];if(!profiles[serial])$(name).selectedIndex=0}
+  f={id,serial,label,rate,probe,mv,fall,auto,scale,half,source,pos,width,family,ac,offset,mode,word,mask,shift,output,bytes,rc:pwmCode===3073,...decode(bytes,scale,shift)};
+  $('csv').disabled=false;draw();
+ }catch(e){if(typeof generatorStatus==='function')generatorStatus(null);$('battery').textContent='Battery —';if(!replaying)$('status').textContent='OFFLINE';console.warn(e)}
+ finally{setTimeout(poll,hold?900:105)}
+}
+poll();
+</script><script src="/generator.js"></script><script src="/library.js"></script></html>

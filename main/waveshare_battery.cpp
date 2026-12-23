@@ -1,0 +1,65 @@
+#include "cell.hpp"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_log.h"
+#include "peripherals.hpp"
+
+namespace {
+adc_oneshot_unit_handle_t unit;
+adc_cali_handle_t calibration;
+constexpr auto channel = ADC_CHANNEL_5; // GPIO6, J8 Sensor AD
+constexpr auto attenuation = ADC_ATTEN_DB_6;
+CellFilter filter;
+esp_err_t setup() {
+  adc_oneshot_unit_init_cfg_t init = {};
+  init.unit_id = ADC_UNIT_1;
+  auto err = adc_oneshot_new_unit(&init, &unit);
+  if (err != ESP_OK)
+    return err;
+  adc_oneshot_chan_cfg_t config = {};
+  config.atten = attenuation;
+  config.bitwidth = ADC_BITWIDTH_DEFAULT;
+  err = adc_oneshot_config_channel(unit, channel, &config);
+  if (err != ESP_OK)
+    return err;
+  adc_cali_curve_fitting_config_t curve = {};
+  curve.unit_id = ADC_UNIT_1;
+  curve.chan = channel;
+  curve.atten = attenuation;
+  curve.bitwidth = ADC_BITWIDTH_DEFAULT;
+  return adc_cali_create_scheme_curve_fitting(&curve, &calibration);
+}
+unsigned sample_mv() {
+  int raw[32], mv;
+  for (int &n : raw)
+    if (adc_oneshot_read(unit, channel, &n) != ESP_OK)
+      return 0;
+  std::sort(raw, raw + 32);
+  if (raw[27] - raw[4] > 150)
+    return 0;
+  int total = 0;
+  for (int i = 4; i < 28; i++)
+    total += raw[i];
+  if (adc_cali_raw_to_voltage(calibration, (total + 12) / 24, &mv) != ESP_OK)
+    return 0;
+  // R18 200k over (R19 100k || external 1M) gives 3.2:1.
+  return (mv * CONFIG_MSO_DIVIDER_MILLI + 500) / 1000;
+}
+} // namespace
+void gauge_init(i2c_master_bus_handle_t) {
+  auto err = setup();
+  if (err != ESP_OK)
+    ESP_LOGW("MSO", "Battery ADC unavailable: %s", esp_err_to_name(err));
+  else
+    ESP_LOGI("MSO", "Battery ADC ready on GPIO6");
+}
+Battery read_battery() {
+  if (!calibration)
+    return {};
+  auto b = filter.update(sample_mv());
+  static unsigned ticks;
+  if (++ticks == 3 || ticks % 60 == 0)
+    ESP_LOGI("MSO", "Battery %u mV, estimate %u%% (0 mV = unavailable)", b.mv,
+             b.percent);
+  return b;
+}

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 458" width="900" height="458" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#142943">
+<rect width="900" height="458" fill="#f5f8fc"/>
+<text x="25" y="36" font-size="23" font-weight="bold">Waveshare LCD-7 V1.2   /   Battery sense</text>
+<text x="25" y="64">Rear view with USB ports on the left. Disconnect USB and battery before wiring.</text>
+<rect x="23" y="92" width="464" height="328" rx="12" fill="#123445"/>
+<g fill="#d8edf0" font-size="14">
+<text x="112" y="120">ESP32-S3-Touch-LCD-7   VER1.2</text>
+<path d="M23 157h33v39H23z M23 222h33v39H23z M423 132h64v72h-64z M445 276h42v50h-42z M192 300h133v28H192z" fill="#426679"/>
+<text x="66" y="182">UART</text><text x="66" y="246">USB</text>
+<text x="360" y="137">J8</text><text x="336" y="164">Sensor AD</text>
+<text x="432" y="151" fill="#58f1c1">AD</text><text x="432" y="174">GND</text><text x="432" y="197">3V3</text>
+<text x="368" y="304">Battery</text>
+<text x="210" y="320">LCD ribbon</text><text x="210" y="350">J1</text>
+<text x="327" y="278" fill="#58f1c1" font-weight="bold">TP1</text>
+<text x="389" y="358">DONE</text><text x="389" y="378">CHARGE</text><text x="389" y="398">POWER</text>
+</g>
+<path d="M338 291H310V146H424" stroke-width="4" stroke="#58f1c1" fill="none"/>
+<circle cx="338" cy="291" r="7" fill="#58f1c1"/><circle cx="424" cy="146" r="5" fill="#58f1c1"/>
+<g font-size="17"><text x="520" y="112" font-weight="bold">Connections at J8</text>
+<text x="519" y="159">TP1</text><text x="805" y="159">AD</text>
+<text x="805" y="304">GND</text>
+<text x="520" y="232">1 MΩ</text><text x="739" y="232">100 nF</text>
+<text x="519" y="352">Leave 3V3 unused.</text>
+<text x="519" y="382" font-weight="bold" fill="#ad3032">Never connect BAT+ to AD.</text></g>
+<path d="M560 153H792M603 153V190L594 197L612 208L594 219L612 230L594 241L612 252L603 260V298H792M710 153V218M684 218H736M684 234H736M710 234V298" stroke="#087968" stroke-width="3.5" fill="none"/>
+<g fill="#087968"><circle cx="603" cy="153" r="5"/><circle cx="710" cy="153" r="5"/><circle cx="710" cy="298" r="5"/></g>
+</svg>

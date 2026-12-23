@@ -1,0 +1,42 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+const P=require('../main/generator.js');
+const base=process.argv[2]||'../mso-19';
+const path=base+'/patterns/';
+let n=0;
+for(const name of fs.readdirSync(path).filter(s=>s.endsWith('.mso-pattern.json'))){
+ const text=fs.readFileSync(path+name,'utf8'),p=P.parse(text);
+ assert.deepEqual(p,JSON.parse(text));
+ const b=P.packet(p);
+ assert.equal(b.length,1054);assert.equal(b[23],3);
+ assert.equal(b[24],p.mode==='continuous'?1:2);
+ assert.equal(b[25]+256*b[26],p.words.length);assert.equal(b[27],p.loops);
+ assert.equal(b[28],p.mask);assert.equal(b[29],({100000:10,1000000:7,10000000:4})[p.clock_hz]);
+ for(let i=0;i<1024;i++)assert.equal(b[30+i],p.words[i%p.words.length]&p.mask);
+ if(name.startsWith('square'))assert.deepEqual(p.words,P.square(100000,1000,50,0));
+ if(name.startsWith('spi'))assert.deepEqual(p.words,P.serialWords(true,0,[150,58]));
+ if(name.startsWith('synthetic'))assert.deepEqual(p.words,P.serialWords(false,0,[150,58]));
+ for(const override of [{version:2},{words:[-1,256]},{words:[0]},{mask:0},{loops:128},{clock_hz:42},{extra:1}])
+   assert.throws(()=>P.validate({...p,...override}));
+ n++;
+}
+assert(n>=5);
+assert.deepEqual(P.bytes('00 FF 55 aa',16),[0,255,85,170]);
+assert.deepEqual(P.bytes('00000000 10000001',2),[0,129]);
+assert.throws(()=>P.bytes('101',2));
+assert.throws(()=>P.square(100000,100000,50,0));
+const ctx={module:{exports:{}},btoa,atob,Uint8Array};
+vm.createContext(ctx);
+const html=fs.readFileSync('main/index.html','utf8');
+vm.runInContext('const rates='+html.match(/rates=(\[.*?\]);/)[1]+';'+html.slice(html.indexOf('function decode('),html.indexOf('async function poll'))+fs.readFileSync('main/library.js','utf8'),ctx);
+const C=ctx.module.exports;
+const native=fs.readFileSync(base+'/profiles.json','utf8');
+assert.deepEqual(C.validateProfiles(JSON.parse(native)),JSON.parse(native));
+assert.throws(()=>C.validateProfiles({'4302534450012345678':{clock_ppm:10001}}));
+assert.throws(()=>C.validateProfiles({'4302534450012345678':{1:{gain:1,offset:-.251}}}));
+const capture={serial:'4302534450012345678',id:17,label:'TRIGGERED',rate:9,probe:10,mv:1500,fall:0,auto:1,scale:.043,half:1000,source:0,pos:500,width:50,family:5,ac:0,offset:0,mode:0,word:1,mask:4294967294,shift:0,output:1,bytes:Uint8Array.from({length:3072},(_,i)=>i&255)};
+const doc=JSON.parse(C.save(capture)),read=C.load(doc);
+assert.equal(doc.format,'esp-sigrok-capture');
+assert.deepEqual(C.load({...doc,format:'esp-mso-capture'}).bytes,capture.bytes);
+assert.deepEqual(read.bytes,capture.bytes);assert.equal(read.d.length,1024);assert.equal(read.raw.length,1024);
+assert.throws(()=>C.load({...doc,half:123}));
+console.log(n+' Phosphor files, corrections, playback packets and capture replay passed');

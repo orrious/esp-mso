@@ -1,0 +1,27 @@
+menu "MSO-19"
+config MSO_WAVESHARE
+    bool "Waveshare ESP32-S3-Touch-LCD-7 standalone panel"
+    default n
+config MSO_DIVIDER_MILLI
+    int "Battery divider ratio x 1000"
+    depends on MSO_WAVESHARE
+    range 2000 4000
+    default 3200
+config MSO_SDA
+    int "Shared I2C SDA GPIO"
+    range 0 48
+    default 8 if MSO_WAVESHARE
+    default 9
+config MSO_SCL
+    int "Shared I2C SCL GPIO"
+    range 0 48
+    default 9 if MSO_WAVESHARE
+    default 10
+config MSO_ADDR
+    hex "SSD1306 I2C address"
+    range 0x3c 0x3d
+    default 0x3c
+config MSO_DEMO
+    bool "Use synthetic captures instead of USB"
+    default n
+endmenu
