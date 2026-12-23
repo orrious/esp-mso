@@ -49,20 +49,27 @@ int main(int argc, char **argv) {
     test.settings.ac = 1;
     test.settings.source = Logic;
     q.scale = 3;
+    q.zeroRow = 6;
+    test.run = Stopped;
+    auto before = test.settings;
     q.cursors = q.digital = true;
     assert(q.input(test, 365, 27) == Panel::None && !test.settings.output);
     q.draw(test, buf);
     assert(q.input(test, 530, 406) == Panel::StartBnc);
-    Settings expected;
-    expected.rate = 9;
-    expected.mv = 1500;
-    expected.output = Bnc;
-    assert(test.settings == expected && test.run == Running && !q.scale &&
-           !q.cursors && !q.digital);
-    assert(div_us_half(test.settings.rate) == 1000 &&
-           trigger(test.settings, test.cal) >= 0);
-    assert(q.input(test, 386, 26) == Panel::Halt);
-    assert(q.input(test, 510, 29) == Panel::Apply && !test.settings.output);
+    assert(test.settings == before && test.run == Stopped && q.scale == 3 &&
+           q.zeroRow == 6 && q.digital && q.cursors);
+    test.settings.output = Bnc;
+    assert(q.input(test, 510, 29) == Panel::Apply &&
+           test.settings.output == Bnc);
+    assert(q.input(test, 720, 320) == Panel::Apply && !test.settings.automatic);
+    assert(q.input(test, 730, 72) == Panel::Apply &&
+           test.settings.output == Bnc);
+    assert(q.input(test, 720, 210) == Panel::Apply &&
+           test.settings.output == Bnc);
+    assert(q.input(test, 590, 26) == Panel::Apply && test.run == Single);
+    assert(q.input(test, 750, 26) == Panel::Halt);
+    assert(q.input(test, 386, 26) == Panel::StopBnc);
+    assert(q.scale == 3 && q.zeroRow == 6 && q.digital && q.cursors);
   }
   {
     Panel z;

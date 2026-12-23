@@ -49,14 +49,39 @@ void scope_progress(int status) {
     progress = names[status];
 }
 static bool valid;
-static void arm_locked(const Settings &s, Run action) {
+// All output changes are serialized through the capture task. Acquisition
+// edits inherit OUT without restarting its safety deadline.
+static bool bnc_locked(bool on) {
+  if (on &&
+      (simulated || !attached || fixture_code() || requested.output != Passive))
+    return false;
+  if (!on && requested.output != Bnc)
+    return true;
+  requested.output = on ? Bnc : Passive;
+  if (on)
+    expires = esp_timer_get_time() + 180000000;
+  ++request_id;
+  return true;
+}
+static void stop_locked(bool all) {
+  ++request_id;
+  run = Stopped;
+  if (all || requested.output != Bnc)
+    requested.output = Passive;
+  if (!valid)
+    state = "STOPPED";
+}
+static void arm_locked(Settings s, Run action) {
+  if (requested.output == Bnc && !s.output)
+    s.output = Bnc;
   progress = "Applying";
   requested = s;
   run = action;
   valid = false;
   state = "ARMING";
   ++request_id;
-  expires = esp_timer_get_time() + 180000000;
+  if (s.output && s.output != Bnc)
+    expires = esp_timer_get_time() + 180000000;
 }
 static unsigned sequence;
 static char password[13];
@@ -77,7 +102,8 @@ static void publish(const char *label, bool captured = false) {
       return;
     if (captured && run == Single) {
       run = Stopped;
-      requested.output = Passive;
+      if (requested.output != Bnc)
+        requested.output = Passive;
     }
     state = label;
     valid = captured;
@@ -127,18 +153,15 @@ static void peripherals(void *) {
     Panel::Action action = Panel::None;
     if (panel_poll(v, action)) {
       std::lock_guard lock(guard);
-      if (action == Panel::Halt) {
-        ++request_id;
-        run = Stopped;
-        requested.output = Passive;
-        if (!valid)
-          state = "STOPPED";
-      } else if (request_id == v.revision && trigger(v.settings, device) >= 0) {
-        if (action == Panel::Apply && !v.settings.output)
+      if (action == Panel::Halt)
+        stop_locked(false);
+      else if (action == Panel::StopBnc)
+        bnc_locked(false);
+      else if (request_id == v.revision) {
+        if (action == Panel::StartBnc)
+          bnc_locked(true);
+        else if (action == Panel::Apply && trigger(v.settings, device) >= 0)
           arm_locked(v.settings, v.run);
-        else if (action == Panel::StartBnc && v.settings.output == Bnc &&
-                 !requested.output && drive_allowed(v.settings, attached))
-          arm_locked(v.settings, Running);
       }
     }
     if (v.batteryEnabled != battery_enabled()) {
@@ -250,18 +273,23 @@ static esp_err_t configure(httpd_req_t *r) {
     return unsigned(u16(i)) | (unsigned(u16(i + 2)) << 16);
   };
   if (size == 1) {
-    if (b[0])
+    // 0 retains the legacy emergency stop. 1 stops capture only.
+    if (b[0] > 3)
       return bad("Unknown command");
-    fixture_set(0);
+    if (b[0] == 3 && !httpd_req_get_hdr_value_len(r, "X-MSO-Drive"))
+      return bad("Confirm isolated OUT first");
+    if (!b[0])
+      fixture_set(0);
+    bool ok = true;
     {
       std::lock_guard lock(guard);
-      ++request_id;
-      run = Stopped;
-      requested.output = Passive;
-      if (!valid)
-        state = "STOPPED";
+      if (b[0] <= 1)
+        stop_locked(!b[0]);
+      else
+        ok = bnc_locked(b[0] == 3);
     }
-    return httpd_resp_sendstr(r, "OK");
+    return ok ? httpd_resp_sendstr(r, "OK")
+              : bad("Check connection and stop other outputs first");
   }
   if (size == 2) {
     int value = u16(0);
@@ -302,6 +330,8 @@ static esp_err_t configure(httpd_req_t *r) {
   }
   if (trigger(s, cal) < 0)
     return bad("Check level, position, pattern or offset against ADC range");
+  if (s.output == Bnc)
+    return bad("Reload the viewer to start independent OUT");
   if (s.output && !httpd_req_get_hdr_value_len(r, "X-MSO-Drive"))
     return bad("Explicit test drive required");
   if (s.output && !drive_allowed(s, connected))
@@ -318,7 +348,11 @@ static esp_err_t configure(httpd_req_t *r) {
        (b[29] != 10 && b[29] != 7 && b[29] != 4 && b[29] != 138)))
     return bad("Invalid test pattern");
   {
-    std::lock_guard lock(guard);
+    std::unique_lock lock(guard);
+    if (s.output && requested.output == Bnc) {
+      lock.unlock();
+      return bad("Stop OUT before using the pattern generator");
+    }
     if (s.output == Pattern) {
       pending.manual = manual;
       pending.continuous = action == Running;
@@ -460,15 +494,19 @@ extern "C" void app_main() {
       }
       ready = true;
     }
-    bool idle;
+    bool idle, wantBnc;
     {
       std::lock_guard lock(guard);
-      idle = run == Stopped;
       if (expired()) {
-        run = Stopped;
-        requested.output = Passive;
-        state = "OUTPUT OFF";
+        if (requested.output == Bnc)
+          bnc_locked(false);
+        else {
+          stop_locked(true);
+          state = "OUTPUT OFF";
+        }
       }
+      idle = run == Stopped;
+      wantBnc = requested.output == Bnc;
       active_id = request_id;
       if (run != Stopped) {
         current.settings = requested;
@@ -476,29 +514,42 @@ extern "C" void app_main() {
           stimulus = pending;
       }
     }
-    if (idle || settings_changed()) {
+    Result result = OK;
+    if (scope.bncActive != wantBnc && !scope.set_bnc(wantBnc))
+      result = IO_ERROR;
+    if (result == OK && (idle || settings_changed())) {
       scope.link.sleep(40);
       continue;
     }
-    Result result = OK;
-    if (simulated) {
-      demo(current);
-      scope.link.sleep(100);
-    } else
-      result = scope.capture(
-          current, current.settings.output == Pattern ? &stimulus : nullptr);
+    if (result == OK) {
+      if (simulated) {
+        demo(current);
+        scope.link.sleep(100);
+      } else
+        result = scope.capture(
+            current, current.settings.output == Pattern ? &stimulus : nullptr);
+    }
     if (result != OK && result != CANCEL)
       ESP_LOGW("MSO", "Capture result %d", int(result));
     if (result != OK && result != CANCEL) {
       std::lock_guard lock(guard);
-      if (result == IO_ERROR)
+      if (result == IO_ERROR) {
         attached = false;
-      if (active_id == request_id && (run == Single || requested.output)) {
+        if (requested.output) {
+          requested.output = Passive;
+          ++request_id;
+        }
+      }
+      if (active_id == request_id &&
+          (run == Single || (requested.output && requested.output != Bnc))) {
         run = Stopped;
-        requested.output = Passive;
+        if (requested.output != Bnc)
+          requested.output = Passive;
       }
     }
     if (result == IO_ERROR) {
+      if (scope.bncActive)
+        scope.set_bnc(false);
       fixture_set(0);
       disconnect_scope();
       ready = false;

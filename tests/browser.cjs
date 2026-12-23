@@ -29,6 +29,13 @@ setImmediate(async()=>{
  assert.equal(run('f.d[0]'),255);
  assert.equal(run('f.dt'),.00001);
  assert.equal(run('f.v.length'),1024);
+ env.confirm=()=>true;
+ run('zeroRow=6');$('level').value='1.25';$('mode').selectedIndex=1;
+ await $('bnc').onclick();assert.deepEqual([...posted],[3]);
+ assert.equal(run('zeroRow'),6);assert.equal($('level').value,'1.25');assert.equal($('mode').selectedIndex,1);
+ await $('stop').onclick();assert.deepEqual([...posted],[1]);
+ await $('stopOut').onclick();assert.deepEqual([...posted],[2]);
+ posted=undefined;run('zeroRow=4;draw()');$('mode').selectedIndex=0;
  assert.equal(run('plot.y(0)'),202);
  run('canvas.getBoundingClientRect=()=>({left:0,top:0,width:1160,height:canvas.height});canvas.setPointerCapture=()=>{}');
  run('canvas.onpointerdown({clientX:44,clientY:202});canvas.onpointermove({clientX:270,clientY:290});canvas.onpointerup()');

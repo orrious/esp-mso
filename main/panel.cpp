@@ -366,7 +366,7 @@ Panel::Action Panel::input(View &v, int x, int y) {
     if (x >= 310 && x < 460) {
       if (s.output) {
         page = ScopeView;
-        return Halt;
+        return s.output == Bnc ? StopBnc : Halt;
       }
       confirmRevision = v.revision;
       page = ConfirmBnc;
@@ -391,14 +391,6 @@ Panel::Action Panel::input(View &v, int x, int y) {
         v.revision != confirmRevision)
       return None;
     page = ScopeView;
-    scale = 0;
-    zeroRow = 4;
-    digital = cursors = false;
-    v.settings = Settings{};
-    v.settings.rate = 9;
-    v.settings.mv = 1500;
-    v.settings.output = Bnc;
-    v.run = Running;
     return StartBnc;
   } else if (page == Network) {
     if (y >= 62 && y < 128) {
@@ -428,7 +420,6 @@ Panel::Action Panel::input(View &v, int x, int y) {
     if (y >= 302 && y < 388) {
       if (x < 400 && v.profile.hasVoltage) {
         corrected = !corrected;
-        scale = 0;
       }
       if (x >= 400 && v.profile.hasClock)
         clockCorrected = !clockCorrected;
@@ -449,8 +440,7 @@ Panel::Action Panel::input(View &v, int x, int y) {
       switch (row) {
       case 0:
         s.probe = 11 - s.probe;
-        s.mv = s.offset = 0;
-        scale = 0;
+
         break;
       case 1:
         s.ac ^= 1;
@@ -571,7 +561,8 @@ Panel::Action Panel::input(View &v, int x, int y) {
                     division * 8 * (.5f - float(y - top) / height(digital))));
   } else
     return None;
-  s.output = Passive;
+  if (s.output != Bnc)
+    s.output = Passive;
   if (trigger(s, v.cal) < 0) {
     invalid = true;
     return None;
@@ -627,11 +618,11 @@ void Panel::draw(const View &v, Color *fb) {
       c.label(91, 40, muted, "--%%");
   }
   c.label(216, 27, invalid || !v.touch ? red : mint, "%s",
-          invalid            ? "OUT OF RANGE"
-          : !v.touch         ? "NO TOUCH"
-          : s.output         ? "DRIVING"
-          : v.run == Stopped ? "STOPPED"
-                             : v.state);
+          invalid                       ? "OUT OF RANGE"
+          : !v.touch                    ? "NO TOUCH"
+          : s.output && s.output != Bnc ? "DRIVING"
+          : v.run == Stopped            ? "STOPPED"
+                                        : v.state);
   c.button(310, 0, 150, 56, s.output ? "Stop OUT" : "OUT 1 kHz",
            s.output ? red : yellow, s.output);
   c.button(460, 0, 110, 56, "Run", mint, v.run == Running);
@@ -643,11 +634,10 @@ void Panel::draw(const View &v, Color *fb) {
             "Connect only the 10x probe to OUT center and ground.");
     c.label(400, 191, white,
             "Disconnect all other loads, sources and logic leads.");
-    c.label(
-        400, 243, muted,
-        "Replaces the generator buffer and selects the 3.3 V logic family.");
+    c.label(400, 243, muted,
+            "Continuous output replaces the generator buffer.");
     c.label(400, 274, muted,
-            "500 us/div    /    1.5 V rising    /    24 cycles per capture");
+            "Keeps your settings. Stop capture leaves OUT running.");
     bool ready = v.connected && !s.output && confirmRevision == v.revision;
     c.label(400, 329, ready ? mint : red, "%s",
             !v.connected ? "Connect the MSO-19 first"

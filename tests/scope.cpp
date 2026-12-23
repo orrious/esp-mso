@@ -42,6 +42,34 @@ int main() {
       f.raw[2] = 64 | (d >> 2);
       assert(f.count(0) == 512 - adc && f.logic(0) == d);
     }
+  {
+    Fake transport;
+    Scope unit{transport, c};
+    Frame record{};
+    auto &cfg = record.settings;
+    cfg.output = Bnc;
+    cfg.mv = 1500;
+    cfg.automatic = 0;
+    assert(unit.capture(record) == OK && unit.bncActive && !record.forced);
+    transport.log.clear();
+    cfg.falling = 1;
+    cfg.rate = 15;
+    transport.state = 4;
+    assert(unit.capture(record) == TIMEOUT && unit.bncActive);
+    assert(unit.slowBit == 32);
+    transport.state = 6;
+    cfg.mv = 1200;
+    assert(unit.capture(record) == OK && !record.forced);
+    for (auto &packet : transport.log)
+      assert(packet.size() < 100);
+    transport.cancel = true;
+    assert(unit.capture(record) == CANCEL && unit.bncActive);
+    assert(unit.set_bnc(false) && !unit.bncActive);
+    uint8_t off[46];
+    auto length = encode({{15, 33}, {8, 0}, {13, 0}, {9, 0}, {15, 32}}, off);
+    assert(transport.log[transport.log.size() - 2] ==
+           std::string((char *)off, length));
+  }
   Fake l;
   Scope scope{l, c};
   assert(scope.reset() && l.now >= 1250);

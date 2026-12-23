@@ -27,7 +27,9 @@ int main() {
                &s.offset, &s.mode, &s.word, &s.mask, &s.output) == 14) {
     device.configured = false;
     device.loaded = Passive;
-    if (device.capture(f) != OK)
+    device.slowBit = 0;
+    device.triggerHigh = 1;
+    if (device.capture(f) != OK || !device.set_bnc(false))
       return 2;
     putchar('\n');
   }

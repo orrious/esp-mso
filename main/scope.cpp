@@ -98,6 +98,9 @@ int Scope::status() {
   return s == 1 || (s >= 3 && s <= 6) ? s : -1;
 }
 bool Scope::reset() {
+  bncActive = false;
+  slowBit = 0;
+  triggerHigh = 1;
   loaded = Passive;
   configured = false;
   if (status() < 0 || !send({{15, 0}, {14, 64}, {14, 0}}))
@@ -112,15 +115,33 @@ bool Scope::reset() {
 // Generator data and strobe pairs must be in one packet. Keep it off the task
 // stack.
 static uint8_t upload[4160];
+bool Scope::set_bnc(bool enable) {
+  if (enable == bncActive)
+    return true;
+  if (!enable) {
+    if (!send({{15, slowBit | 1}, {8, 0}, {13, 0}, {9, 0}, {15, slowBit}}) ||
+        !send({{4, triggerHigh}}))
+      return false;
+    loaded = Passive;
+  } else {
+    Settings out;
+    out.output = Bnc;
+    if (!generator(out, nullptr))
+      return false;
+  }
+  bncActive = enable;
+  return true;
+}
 bool Scope::generator(const Settings &s, const Stimulus *pattern) {
   const bool bnc = s.output == Bnc;
+  const int bank = bnc ? slowBit : 0;
   if (s.output == Pattern && !pattern)
     return false;
   if (loaded != s.output || pattern) {
     loaded = Passive;
-    if (!send({{15, 1}, {8, 0}, {13, 0}, {9, 0}, {15, 0}}))
+    if (!send({{15, bank | 1}, {8, 0}, {13, 0}, {9, 0}, {15, bank}}))
       return false;
-    int n = encode({{15, 1},
+    int n = encode({{15, bank | 1},
                     {2, 0},
                     {3, 3},
                     {4, 0},
@@ -143,13 +164,30 @@ bool Scope::generator(const Settings &s, const Stimulus *pattern) {
       n += 4;
     }
     uint8_t tail[10];
-    encode({{8, 12}, {15, 0}}, tail);
+    encode({{8, 12}, {15, bank}}, tail);
     memcpy(upload + n, tail + 5, 5);
     if (!link.exchange(upload, n + 5, nullptr, 0))
       return false;
     link.sleep(60);
     loaded = s.output;
   }
+  // Manual GO, repeated 100-word periods at 100 kHz. Only bit 7
+  // routes to OUT. The digital harness stays masked throughout.
+  if (bnc)
+    return send({{4, triggerHigh | 16},
+                 {15, bank | 1},
+                 {2, rates[10].hi},
+                 {3, rates[10].lo},
+                 {4, 0},
+                 {5, 0},
+                 {6, 1000 & 255},
+                 {7, 1000 >> 8},
+                 {12, 1},
+                 {8, 13},
+                 {13, 0},
+                 {9, 1},
+                 {9, 0},
+                 {15, bank}});
   if (link.changed())
     return false;
   int length = pattern ? pattern->length : 100;
@@ -179,7 +217,7 @@ bool Scope::generator(const Settings &s, const Stimulus *pattern) {
                {7, length >> 8},
                {12, pattern ? pattern->loops : 24},
                {8, 4},
-               {13, pattern ? pattern->mask : (bnc ? 0 : 1)},
+               {13, pattern ? pattern->mask : 1},
                {15, 0}});
 }
 bool Scope::disable(int high) {
@@ -204,6 +242,8 @@ Result Scope::capture(Frame &f, const Stimulus *pattern) {
     high |= s.falling << 2;
   if (s.source == Logic)
     high |= (!s.falling) << 2;
+  if (!set_bnc(s.output == Bnc))
+    return IO_ERROR;
   if (!configured || s != previous) {
     configured = false;
     constexpr int families[] = {0x8600, 0x8770, 0x88ff, 0x8c70, 0x8eff, 0x8fff};
@@ -234,22 +274,24 @@ Result Scope::capture(Frame &f, const Stimulus *pattern) {
     }
     int width = s.source == PulseGE || s.source == PulseLT ? s.width : 3;
     if (!send({{3, v & 255},
-               {4, high},
+               {4, high | (bncActive ? 16 : 0)},
                {11, width},
                {7, pos & 255},
                {8, pos >> 8},
                {15, slow}}))
       return IO_ERROR;
+    triggerHigh = high;
+    slowBit = slow;
     link.sleep(500);
     configured = true;
     previous = s;
   }
   if (link.changed())
     return CANCEL;
-  if (!s.output)
+  if (!s.output || s.output == Bnc)
     return acquire(f);
   Result result = IO_ERROR;
-  if (generator(s, pattern) && (s.output != Bnc || send({{4, high | 16}}))) {
+  if (generator(s, pattern)) {
     auto started = link.ms();
     do {
       result = acquire(f);
@@ -274,7 +316,7 @@ Result Scope::capture(Frame &f, const Stimulus *pattern) {
     result = CANCEL;
   if (result != OK || f.forced)
     loaded = Passive;
-  if (!disable(s.output == Bnc ? high : -1))
+  if (!disable(-1))
     return IO_ERROR;
   return result;
 }

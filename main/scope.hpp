@@ -68,6 +68,10 @@ struct Scope {
   Result acquire(Frame &);
   bool generator(const Settings &, const Stimulus *);
   bool disable(int high);
+  // The USB owner changes the generator only on explicit OUT transitions.
+  bool set_bnc(bool enable);
+  bool bncActive = false;
+  int slowBit = 0, triggerHigh = 1;
   int loaded = Passive;
 };
 void usb_start();

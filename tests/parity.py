@@ -10,7 +10,7 @@ sys.path.insert(
 )
 from acquisition import Inputs, FAMILIES, SOURCES, pattern
 from trigger_bench import cases
-from loopback import capture_bnc, capture_d0
+from loopback import set_out, capture_d0
 import mso19
 
 
@@ -42,7 +42,9 @@ def case(rate, opts=Inputs(), fall=False, output=0, probe=10):
         mask = int.from_bytes(bytes(m), "big")
     with patch("time.sleep"):
         if output == 1:
-            capture_bnc(scope)
+            set_out(scope, 1000)
+            scope.capture(list(mso19.mso_horiz_reg)[rate], probe, 1.5, fall, inputs=opts)
+            set_out(scope, 0)
         elif output == 2:
             capture_d0(scope, live=True)
         else:
@@ -104,7 +106,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert len(lines) == len(tests)
     for line, (args, expected) in zip(lines, tests):
         actual = [bytes.fromhex(x) for x in line.split()]
-        if args.endswith(" 0"):
+        if args.endswith((" 0", " 1")):
             assert unpack(actual) == unpack(expected), args
         else:
             assert max(actual, key=len) == max(expected, key=len)

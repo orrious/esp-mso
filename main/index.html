@@ -54,7 +54,7 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
 #forgetWifi{color:#ff9b91}
 </style>
 <header><h1><b>ESP</b>-MSO</h1><span id="battery">Battery —</span><output id="status">Connecting…</output>
-<button id="run">Run</button><button id="single">Single</button><button id="stop">Stop</button><button id="freeze">Freeze</button><button id="csv" disabled>CSV</button></header>
+<button id="run">Run</button><button id="single">Single</button><button id="stop">Stop</button><button id="stopOut" hidden>Stop OUT</button><button id="freeze">Freeze</button><button id="csv" disabled>CSV</button></header>
 <nav aria-label="Workspace"><button id="scopeTab" aria-pressed="true">Oscilloscope</button><button id="pgTab" aria-pressed="false">Pattern Generator</button><button id="libTab" aria-pressed="false">Library</button><button id="wifiTab" aria-pressed="false" hidden>Wi-Fi</button></nav>
 <div id="msg" role="alert"></div>
 <main id="scopeView">
@@ -103,7 +103,7 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
 <label>Reference Hz<input id="refhz" type="number" min="0"></label><label>Reference Vpp<input id="refpp" type="number" min="0"></label><label>DC ref (V)<input id="refdc" type="number"></label>
 </div><p id="cal"></p><output id="diff"></output></details>
 <details id="outputs"><summary>Test outputs · OUT BNC, D0 and GPIO4</summary>
-<p>Use only an isolated 10× probe and common ground. Disconnect other loads and logic leads. Live OUT or D0 loads a finite 1 kHz pattern per capture and selects the 3.3 V family. Stop before rewiring. Test modes expire after three minutes.</p>
+<p>Use only an isolated 10× probe and common ground. Disconnect other loads and logic leads. OUT runs continuously across capture changes and Stop. D0 uses a finite burst per capture. Use Stop all before rewiring. Test modes expire after three minutes.</p>
 <div class="row"><button id="bnc">Live OUT · 1 kHz</button><button id="d0">Live D0 · 1 kHz</button><button id="check">D0 single</button><button id="off">Stop all</button></div>
 <section id="fixture"><p>GPIO4 → 1 kΩ → test node → 10 µF → GND. Probe the node. D0 can load it. Use the DVM for actual voltages.</p>
 <div class="row"><label>PWM (0–3072)<input type="number" id="pwm" min="0" max="3072" value="1024"></label><button id="dc">Set GPIO4 PWM</button><button id="rc">10 Hz RC trace</button><button id="release">Release GPIO4</button></div></section></details>
@@ -248,8 +248,8 @@ function packet(action,output=0){
  return b;
 }
 async function post(body){
- if(replaying&&body.length!==1)throw Error('Return to live before changing outputs');
- const r=await fetch('/settings',{method:'POST',headers:{'X-MSO-Control':'1',...(body.length===1054?{'X-MSO-Playback':'manual'}:{}),...(body[23]||body.length===2?{'X-MSO-Drive':'confirmed'}:{})},body,signal:AbortSignal.timeout(4000)});
+ if(replaying&&(body.length!==1||body[0]===3))throw Error('Return to live before changing outputs');
+ const r=await fetch('/settings',{method:'POST',headers:{'X-MSO-Control':'1',...(body.length===1054?{'X-MSO-Playback':'manual'}:{}),...(body[23]||body.length===2||(body.length===1&&body[0]===3)?{'X-MSO-Drive':'confirmed'}:{})},body,signal:AbortSignal.timeout(4000)});
  if(!r.ok)throw Error(await r.text());$('msg').textContent='';
 }
 function bind(id,fn){$(id).onclick=async()=>{try{await fn()}catch(e){$('msg').textContent=e.message}}}
@@ -262,7 +262,7 @@ async function acquire(action=1,output=0){
 async function stop(){await post(new Uint8Array([0]));freeze(false)}
 bind('tests',()=>{$('outputs').open=true;$('outputs').scrollIntoView({block:'center'})});
 bind('run',()=>acquire());bind('single',()=>acquire(2));bind('apply',()=>acquire());
-bind('stop',stop);bind('off',stop);bind('freeze',()=>freeze(!hold));
+bind('stop',async()=>{await post(new Uint8Array([1]));freeze(false)});bind('stopOut',()=>post(new Uint8Array([2])));bind('off',stop);bind('freeze',()=>freeze(!hold));
 bind('half',()=>{if(f)$('level').value=((Math.min(...f.v)+Math.max(...f.v))/2).toFixed(3)});
 function preset(rate,level){
  $('rate').selectedIndex=rate;$('probe').value='10';$('level').value=level;
@@ -271,7 +271,8 @@ function preset(rate,level){
  $('gain').value='0';zeroRow=4;zoom=null;conditions();
 }
 async function burst(output,action){
- if(!confirm('Confirm only the 10× probe is connected to '+(output===1?'OUT center':'D0')+' and ground, with all other loads disconnected. Replace the generator buffer and select 3.3 V?'))return;
+ if(!confirm('Confirm only the 10× probe is connected to '+(output===1?'OUT center':'D0')+' and ground, with all other loads disconnected. '+(output===1?'Start continuous OUT for up to 3 minutes? Stop capture leaves OUT on.':'Replace the generator buffer and select 3.3 V?')))return;
+ if(output===1){await post(new Uint8Array([3]));return}
  preset(action===2?10:9,1.5);await acquire(action,output);
 }
 bind('bnc',()=>burst(1,1));bind('d0',()=>burst(2,1));bind('check',()=>burst(2,2));
@@ -515,6 +516,8 @@ async function poll(){
   const charge=res.headers.get('X-Battery');
   $('battery').hidden=charge==='off';
   $('battery').textContent='Battery '+(charge||'—');
+  $('stopOut').hidden=active!==1;
+  $('bnc').disabled=!!active;
   $('out').textContent=active?['','OUT 1 kHz','D0 1 kHz','Pattern'][active]:pwmCode===3074?'GPIO4 · PWM 0':pwmCode===3073?'GPIO4 · 10 Hz':pwmCode?'GPIO4 · PWM '+pwmCode:'';
   if(typeof frameInfo==='function')frameInfo(label,id,res.headers.get('X-Panel'));
   if(hold||drag||replaying)return;

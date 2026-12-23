@@ -23,6 +23,7 @@ struct Panel {
     Apply,
     Halt,
     StartBnc,
+    StopBnc,
     Scan,
     Join,
     Forget,
