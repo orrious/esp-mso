@@ -103,11 +103,24 @@ Allow three valid one-second samples after startup. Tap **ESP-Sigrok** for volta
 
 ### Join an existing Wi-Fi network
 
+**On the touchscreen**
+
+1. Tap **ESP-Sigrok → Wi-Fi setup**. Scanning runs in the background and can take longer if a connection attempt is in progress.
+2. Tap your network. The list shows up to 20 distinct 2.4 GHz WPA2/WPA3 Personal names, strongest first. Use **Previous**, **Next**, **Rescan**, or **Other...** to enter a hidden name. The panel displays printable ASCII and substitutes question marks for unsupported characters. Selecting a scanned name retains the original bytes.
+3. Enter the password. **Shift** toggles uppercase, **#+=** opens symbols and **Show** reveals the masked password. **Back** discards the entry. Two minutes of inactivity clears it automatically.
+4. Tap **Save & join**. This replaces the saved network immediately. Check the status on the information screen for the assigned address and LAN login. If the password was wrong, enter it again. To remove the saved network, choose **Wi-Fi setup → Forget → Forget network**.
+
+| Scan results (simulated) | On-screen keyboard |
+| --- | --- |
+| ![Wi-Fi network list](docs/wifi-networks.png) | ![Masked password entry](docs/wifi-keyboard.png) |
+
+**From the web portal**
+
 1. Tap **ESP-Sigrok** on the Waveshare for its access point password. Connect to **ESP-Sigrok** and open [192.168.4.1](http://192.168.4.1).
 2. Open **Wi-Fi**, enter the exact network name and password, then choose **Save and join**. Use a trusted 2.4 GHz WPA2/WPA3 Personal network with DHCP. The SSID can occupy up to 32 UTF-8 bytes and the password must be 8–63 printable ASCII characters.
 3. Tap **ESP-Sigrok** again to see connection status and the assigned LAN address. From a device on that network, open the displayed URL. Enter username **scope** and the separate LAN password shown on the touchscreen. This password changes at each reboot.
 
-The scope keeps its own access point active. Both interfaces control the same instrument. Joining can briefly interrupt the direct connection when the radio changes channel. The scope remembers one network in unencrypted NVS and retries after a failed connection. To replace the saved network or choose **Forget network**, reconnect directly to the access point. The LAN portal cannot change Wi-Fi settings. Networks overlapping the access point subnet `192.168.4.0/24` are rejected. Choose another network if the display reports a conflict.
+The scope keeps its own access point active. Both interfaces control the same instrument. Joining can briefly interrupt the direct connection when the radio changes channel. The scope remembers one network in unencrypted NVS and retries after a failed connection. To change the network from a browser, reconnect directly to the access point. The LAN portal cannot change Wi-Fi settings. Networks overlapping the access point subnet `192.168.4.0/24` are rejected. Choose another network if the display reports a conflict.
 
 The portal uses HTTP Basic authentication on the LAN without TLS. Use a trusted private network only. Anyone who can observe the HTTP traffic could recover the LAN login, and authenticated users can control outputs and delete card files. Do not expose the portal to the internet. The OLED target remains access-point only.
 
@@ -275,6 +288,7 @@ g++ -std=c++20 -Wall -Werror -Imain main/scope.cpp tests/scope.cpp -o /tmp/test-
 /tmp/test-esp-sigrok
 g++ -std=c++20 -Wall -Werror -Imain tests/battery.cpp -o /tmp/test-mso-battery
 /tmp/test-mso-battery
+g++ -std=c++20 -Wall -Werror -Imain main/scope.cpp main/panel.cpp tests/touch_wifi.cpp -o /tmp/test-touch-wifi && /tmp/test-touch-wifi
 g++ -std=c++20 -Wall -Werror -Imain tests/wifi.cpp -o /tmp/test-esp-wifi && /tmp/test-esp-wifi
 node tests/browser.cjs
 node tests/patterns.cjs ../mso-19

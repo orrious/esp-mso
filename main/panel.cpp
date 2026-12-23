@@ -136,10 +136,196 @@ const char *timeStr(double us) {
   return buf;
 }
 } // namespace
+namespace {
+char wifiKey(int index, bool symbols, bool upper) {
+  static constexpr char letters[] = "1234567890"
+                                    "qwertyuiop"
+                                    "asdfghjkl-"
+                                    "zxcvbnm._@";
+  static constexpr char marks[] = "!@#$%^&*()"
+                                  "-_=+[]{}\\|"
+                                  ";:'\",.<>/?"
+                                  "~\x60"
+                                  "12345678";
+  static_assert(sizeof letters == 41 && sizeof marks == 41);
+  char k = (symbols ? marks : letters)[index];
+  return upper && k >= 'a' && k <= 'z' ? k - 'a' + 'A' : k;
+}
+// Keep the original bytes for joining. The panel font covers printable ASCII.
+void wifiName(char (&out)[33], const char *raw) {
+  for (int i = 0; i < 32 && raw[i]; ++i)
+    out[i] = raw[i] >= 32 && raw[i] <= 126 ? raw[i] : '?';
+}
+void drawWifi(Canvas &c, const Panel &p) {
+  c.button(0, 0, 130, 56, "Back", blue);
+  c.button(680, 0, 120, 56, "Stop", red);
+  if (p.page == Panel::ForgetConfirm) {
+    c.label(400, 140, white, "Forget the saved network?");
+    c.label(400, 190, muted, "The ESP-Sigrok access point will stay on.");
+    c.button(70, 280, 320, 86, "Cancel");
+    c.button(410, 280, 320, 86, "Forget network", red);
+    return;
+  }
+  if (p.page == Panel::Networks) {
+    c.label(400, 28, white, "Wi-Fi    /    2.4 GHz Personal");
+    const auto &s = p.scan;
+    if (p.saveError)
+      c.label(400, 78, red, "Could not save Wi-Fi settings. Try again.");
+    else if (s.busy)
+      c.label(400, 78, blue, "Scanning for networks...");
+    else if (s.failed)
+      c.label(400, 78, yellow, "Scan failed. Tap Rescan to retry.");
+    else if (!s.count)
+      c.label(400, 78, yellow,
+              "No supported networks found. Try Rescan or Other.");
+    else
+      c.label(400, 78, muted, "Select a network    /    %d - %d of %d",
+              p.first + 1, std::min(p.first + 5, s.count), s.count);
+    for (int i = 0; i < 5 && p.first + i < s.count; ++i) {
+      const auto &e = s.rows[p.first + i];
+      char name[33]{};
+      wifiName(name, e.ssid);
+      int y = 100 + i * 60;
+      c.box(4, y + 3, 792, 54, card);
+      c.label(270, y + 30, white, "%s", name);
+      c.label(590, y + 30, blue, "%s", e.wpa3 ? "WPA3" : "WPA2");
+      c.label(715, y + 30, e.rssi >= -70 ? mint : yellow, "%d dBm", e.rssi);
+    }
+    c.button(0, 400, 135, 80, "Previous", p.first ? white : muted);
+    c.button(135, 400, 125, 80, "Next", p.first + 5 < s.count ? white : muted);
+    c.button(260, 400, 180, 80, "Rescan", s.busy ? muted : blue);
+    c.button(440, 400, 180, 80, "Other...", mint);
+    c.button(620, 400, 180, 80, "Forget", red);
+    return;
+  }
+  char name[33]{};
+  wifiName(name, p.draft.ssid);
+  c.label(400, 28, blue, "%s", p.naming ? "Enter network name" : name);
+  const char *text = p.naming ? p.draft.ssid : p.draft.key;
+  int len = strlen(text);
+  char visible[29]{};
+  int shown = std::min(28, len);
+  if (p.naming || p.reveal)
+    memcpy(visible, text + len - shown, shown);
+  else
+    memset(visible, '*', shown);
+  c.box(4, 60, 480, 56, card);
+  c.label(244, 88, len ? white : muted, "%s",
+          len        ? visible
+          : p.naming ? "SSID"
+                     : "Wi-Fi password");
+  c.label(568, 88, muted, "%d / %d", len, p.naming ? 32 : 63);
+  if (!p.naming)
+    c.button(650, 56, 150, 64, p.reveal ? "Hide" : "Show", blue);
+  for (int i = 0; i < 40; i++) {
+    char key[] = {wifiKey(i, p.symbols, p.uppercase), 0};
+    c.button(i % 10 * 80, 120 + i / 10 * 70, 80, 70, key);
+  }
+  c.button(0, 400, 135, 80, p.symbols ? "ABC" : "#+=", blue, p.symbols);
+  c.button(135, 400, 125, 80, "Shift", p.symbols ? muted : blue, p.uppercase);
+  c.button(260, 400, 180, 80, "Space");
+  c.button(440, 400, 180, 80, "Delete", yellow);
+  bool ready = p.naming ? len > 0 : p.draft.valid();
+  c.button(620, 400, 180, 80,
+           p.naming ? "Next"
+           : ready  ? "Save & join"
+                    : "8+ chars",
+           ready ? mint : muted, ready);
+}
+} // namespace
+void Panel::clearEntry() {
+  draft = {};
+  uppercase = symbols = reveal = naming = saveError = false;
+}
+Panel::Action Panel::wifiInput(int x, int y) {
+  if (y < 56) {
+    if (x >= 680) {
+      clearEntry();
+      page = ScopeView;
+      return Halt;
+    }
+    if (x < 130) {
+      clearEntry();
+      page = page == Networks ? Network : Networks;
+    }
+    return None;
+  }
+  if (page == ForgetConfirm) {
+    if (y >= 280 && y < 366) {
+      if (x >= 70 && x < 390)
+        page = Networks;
+      if (x >= 410 && x < 730) {
+        clearEntry();
+        return Forget;
+      }
+    }
+    return None;
+  }
+  if (page == Networks) {
+    if (y >= 400) {
+      if (x < 135)
+        first = std::max(0, first - 5);
+      else if (x < 260) {
+        if (first + 5 < scan.count)
+          first += 5;
+      } else if (x < 440) {
+        if (!scan.busy) {
+          first = 0;
+          saveError = false;
+          return Scan;
+        }
+      } else if (x < 620) {
+        clearEntry();
+        page = Keyboard;
+        naming = true;
+      } else
+        page = ForgetConfirm;
+    } else if (y >= 100 && !scan.busy) {
+      int index = first + (y - 100) / 60;
+      if (index < scan.count) {
+        clearEntry();
+        strcpy(draft.ssid, scan.rows[index].ssid);
+        page = Keyboard;
+      }
+    }
+    return None;
+  }
+  char *text = naming ? draft.ssid : draft.key;
+  size_t len = strlen(text), limit = naming ? 32 : 63;
+  if (y < 120) {
+    if (!naming && x >= 650)
+      reveal = !reveal;
+    return None;
+  }
+  if (y < 400) {
+    if (len < limit)
+      text[len] = wifiKey((y - 120) / 70 * 10 + x / 80, symbols, uppercase);
+  } else if (x < 135) {
+    symbols = !symbols;
+    uppercase = false;
+  } else if (x < 260) {
+    if (!symbols)
+      uppercase = !uppercase;
+  } else if (x < 440) {
+    if (len < limit)
+      text[len] = ' ';
+  } else if (x < 620) {
+    if (len)
+      text[len - 1] = 0;
+  } else if (naming) {
+    if (len)
+      naming = symbols = uppercase = false;
+  } else if (draft.valid())
+    return Join;
+  return None;
+}
+
 Panel::Action Panel::input(View &v, int x, int y) {
   auto s = v.settings;
   Correction fit = corrected ? v.profile : Correction{};
   invalid = false;
+  if (page == Networks || page == Keyboard || page == ForgetConfirm)
+    return wifiInput(x, y);
   if (y < 56) {
     if (x >= 310 && x < 460) {
       if (s.output) {
@@ -178,6 +364,12 @@ Panel::Action Panel::input(View &v, int x, int y) {
     v.run = Running;
     return StartBnc;
   } else if (page == Network) {
+    if (y >= 400 && x >= 400) {
+      clearEntry();
+      first = 0;
+      page = Networks;
+      return Scan;
+    }
     if (y >= 302 && y < 388) {
       if (x < 400 && v.profile.hasVoltage) {
         corrected = !corrected;
@@ -336,6 +528,10 @@ Panel::Action Panel::input(View &v, int x, int y) {
 void Panel::draw(const View &v, Color *fb) {
   Canvas c{fb};
   c.box(0, 0, 800, 480, bg);
+  if (page == Networks || page == Keyboard || page == ForgetConfirm) {
+    drawWifi(c, *this);
+    return;
+  }
   auto s = v.settings;
   auto f = v.frame;
   const Correction fit = corrected ? v.profile : Correction{};
@@ -401,9 +597,10 @@ void Panel::draw(const View &v, Color *fb) {
     c.label(400, 110, white, "AP password    %s", v.key);
     c.label(400, 150, mint, "LAN    %s", v.wifi);
     if (v.login[0])
-      c.label(400, 184, white, "User    scope     /     LAN password    %s", v.login);
+      c.label(400, 184, white, "User    scope     /     LAN password    %s",
+              v.login);
     else
-      c.label(400, 184, muted, "Join ESP-Sigrok and open Wi-Fi in the browser");
+      c.label(400, 184, muted, "Tap Wi-Fi setup to join a network");
     if (bat.mv)
       c.label(400, 237, ink, "Battery   %.2f V    /    ~%u%% estimated",
               bat.mv * .001, bat.percent);
@@ -422,7 +619,8 @@ void Panel::draw(const View &v, Color *fb) {
              : clockCorrected    ? "Corrected clock"
                                  : "Nominal clock",
              blue, clockCorrected && v.profile.hasClock);
-    c.button(0, 400, 800, 80, "Back to scope");
+    c.button(0, 400, 400, 80, "Back to scope");
+    c.button(400, 400, 400, 80, "Wi-Fi setup", mint, true);
     return;
   }
   if (page != ScopeView) {

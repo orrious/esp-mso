@@ -2,6 +2,7 @@
 #include "battery.hpp"
 #include "correction.hpp"
 #include "scope.hpp"
+#include "wifi_config.hpp"
 enum Run { Stopped, Running, Single };
 struct View {
   Settings settings;
@@ -16,8 +17,24 @@ struct View {
   char wifi[64]{}, login[13]{};
 };
 struct Panel {
-  enum Action { None, Apply, Halt, StartBnc };
-  enum Page { ScopeView, Setup, Network, TriggerMenu, ConfirmBnc };
+  enum Action { None, Apply, Halt, StartBnc, Scan, Join, Forget };
+  enum Page {
+    ScopeView,
+    Setup,
+    Network,
+    TriggerMenu,
+    ConfirmBnc,
+    Networks,
+    Keyboard,
+    ForgetConfirm
+  };
+  WifiScan scan{};
+  WifiProfile draft{};
+  int first = 0;
+  bool uppercase = false, symbols = false, reveal = false, naming = false,
+       saveError = false;
+  void clearEntry();
+  Action wifiInput(int x, int y);
   unsigned confirmRevision = 0;
   Page page = ScopeView;
   int scale = 0, a = 260, b = 760, drag = 0;

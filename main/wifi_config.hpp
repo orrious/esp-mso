@@ -31,3 +31,25 @@ inline bool parseProfile(const char *data, size_t size, WifiProfile &out) {
   memcpy(out.key, data + 1 + n, size - 1 - n);
   return out.valid();
 }
+
+struct WifiScan {
+  struct Entry {
+    char ssid[33]{};
+    int rssi{};
+    bool wpa3{};
+  };
+  Entry rows[20]{};
+  int count{};
+  bool busy{}, failed{};
+  void add(const char *ssid, int strength, bool wpa3) {
+    if (!*ssid || count >= 20)
+      return;
+    for (int i = 0; i < count; ++i)
+      if (!strcmp(rows[i].ssid, ssid))
+        return;
+    auto &row = rows[count++];
+    memcpy(row.ssid, ssid, strnlen(ssid, 32));
+    row.rssi = strength;
+    row.wpa3 = wpa3;
+  }
+};

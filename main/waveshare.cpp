@@ -6,6 +6,7 @@
 #include "fixture.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "network.hpp"
 #include "panel.hpp"
 #include "peripherals.hpp"
 #include <cstring>
@@ -130,16 +131,39 @@ bool panel_poll(View &v, Panel::Action &action) {
       down = false;
       ui.drag = 0;
     } else if ((p[0] & 15) == 1 && x < 800 && y < 480 && (!down || ui.drag)) {
-      if (!down)
-        ESP_LOGI("MSO", "Touch %d,%d", x, y);
+      // Touch coordinates could reveal keyboard input.
       down = true;
       dirty = true;
       action = ui.input(v, x, y);
-      if (action != Panel::None)
+      if (action == Panel::Scan) {
+        request_scan();
+        read_scan(ui.scan);
+        action = Panel::None;
+      } else if (action == Panel::Join || action == Panel::Forget) {
+        bool ok = save_client(ui.draft);
+        ui.clearEntry();
+        ui.saveError = !ok;
+        ui.page = ok ? Panel::Network : Panel::Networks;
+        action = Panel::None;
+      } else if (action != Panel::None)
         return true;
     }
   }
   auto now = esp_timer_get_time();
+  static int64_t lastEntry;
+  if (ui.page == Panel::Keyboard) {
+    if (dirty)
+      lastEntry = now;
+    if (now - lastEntry >= 120000000) {
+      ui.clearEntry();
+      ui.page = Panel::Network;
+      dirty = true;
+    }
+  }
+  if (ui.page == Panel::Networks && ui.scan.busy) {
+    read_scan(ui.scan);
+    dirty |= !ui.scan.busy;
+  }
   if (dirty || now >= next || seq != v.sequence || rev != v.revision ||
       state != v.state || stage != v.progress) {
     auto fb = buffers[index];

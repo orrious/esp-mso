@@ -13,6 +13,41 @@ namespace {
 std::mutex lock;
 WifiProfile saved{};
 unsigned revision;
+WifiScan scan;
+TaskHandle_t clientTask;
+// The Wi-Fi worker can wait for the radio while touch and USB keep running.
+void scan_networks() {
+  WifiScan result;
+  uint16_t count = 0;
+  if (esp_wifi_scan_start(nullptr, true) != ESP_OK) {
+    result.failed = true;
+  } else {
+    result.failed = esp_wifi_scan_get_ap_num(&count) != ESP_OK;
+    // ESP-IDF returns strongest first. Release all remaining records even on
+    // error.
+    for (unsigned i = 0; i < count && result.count < 20; i++) {
+      wifi_ap_record_t ap{};
+      if (esp_wifi_scan_get_ap_record(&ap) != ESP_OK) {
+        result.failed = true;
+        break;
+      }
+      switch (ap.authmode) {
+      case WIFI_AUTH_WPA_WPA2_PSK:
+      case WIFI_AUTH_WPA2_PSK:
+      case WIFI_AUTH_WPA2_WPA3_PSK:
+      case WIFI_AUTH_WPA3_PSK:
+        result.add(reinterpret_cast<const char *>(ap.ssid), ap.rssi,
+                   ap.authmode == WIFI_AUTH_WPA3_PSK);
+        break;
+      default:
+        break;
+      }
+    }
+    esp_wifi_clear_ap_list();
+  }
+  std::lock_guard guard(lock);
+  scan = result;
+}
 char state[64] = "Access point only", login[13], auth[48];
 bool online, conflict;
 int64_t retry, deadline;
@@ -100,6 +135,11 @@ void worker(void *) {
       }
       continue;
     }
+    if (scan.busy && !deadline) {
+      guard.unlock();
+      scan_networks();
+      continue;
+    }
     if (!saved.ssid[0] || online)
       continue;
     auto now = esp_timer_get_time();
@@ -158,6 +198,29 @@ esp_err_t configure(httpd_req_t *r) {
   if (!parseProfile(payload, r->content_len, profile))
     return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST,
                                "Check SSID and password length.");
+  if (!save_client(profile))
+    return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR,
+                               "Could not save Wi-Fi settings");
+  return httpd_resp_sendstr(r, "OK");
+}
+} // namespace
+
+void request_scan() {
+  std::lock_guard guard(lock);
+  if (scan.busy)
+    return;
+  scan = {};
+  scan.busy = true;
+  xTaskNotifyGive(clientTask);
+}
+void read_scan(WifiScan &result) {
+  std::lock_guard guard(lock);
+  result = scan;
+}
+bool save_client(const WifiProfile &profile) {
+  if (profile.ssid[0] && !profile.valid())
+    return false;
+  std::lock_guard guard(lock);
   nvs_handle_t store;
   auto err = nvs_open("network", NVS_READWRITE, &store);
   if (err == ESP_OK) {
@@ -171,19 +234,17 @@ esp_err_t configure(httpd_req_t *r) {
     nvs_close(store);
   }
   if (err != ESP_OK)
-    return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR,
-                               "Could not save Wi-Fi settings");
+    return false;
   {
-    std::lock_guard guard(lock);
     saved = profile;
     online = conflict = false;
     deadline = 0;
     strcpy(state, saved.ssid[0] ? "Connecting..." : "Access point only");
     ++revision;
   }
-  return httpd_resp_sendstr(r, "OK");
+  xTaskNotifyGive(clientTask);
+  return true;
 }
-} // namespace
 
 void client_start() {
   esp_fill_random(login, 12);
@@ -212,10 +273,10 @@ void client_start() {
       esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, event, nullptr));
   ESP_ERROR_CHECK(
       esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, event, nullptr));
-  ESP_ERROR_CHECK(
-      xTaskCreate(worker, "wifi-client", 4096, nullptr, 3, nullptr) == pdPASS
-          ? ESP_OK
-          : ESP_ERR_NO_MEM);
+  ESP_ERROR_CHECK(xTaskCreate(worker, "wifi-client", 6144, nullptr, 3,
+                              &clientTask) == pdPASS
+                      ? ESP_OK
+                      : ESP_ERR_NO_MEM);
 }
 void client_status(char (&status)[64], char (&key)[13]) {
   std::lock_guard guard(lock);

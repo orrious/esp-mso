@@ -1,7 +1,11 @@
 #pragma once
 #include "esp_http_server.h"
 #ifdef CONFIG_MSO_WAVESHARE
+#include "wifi_config.hpp"
 void client_start();
+void request_scan();
+void read_scan(WifiScan &result);
+bool save_client(const WifiProfile &profile);
 void client_status(char (&)[64], char (&)[13]);
 void client_header(httpd_req_t *, char (&)[64]);
 void client_routes(httpd_handle_t);
