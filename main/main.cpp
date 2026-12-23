@@ -1,5 +1,5 @@
 #include "bootloader_random.h"
-#include "esp_http_server.h"
+#include "network.hpp"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -121,6 +121,7 @@ static void peripherals(void *) {
            sequence,  valid ? &snapshot : nullptr,
            false,     attached && !simulated};
     }
+    client_status(v.wifi, v.login);
     v.profile = device_correction(v.cal.serial, v.settings.probe);
     Panel::Action action = Panel::None;
     if (panel_poll(v, action)) {
@@ -209,6 +210,8 @@ static esp_err_t read_frame(httpd_req_t *r) {
   }
   httpd_resp_set_hdr(r, "Cache-Control", "no-store");
 #ifdef CONFIG_MSO_WAVESHARE
+  char wifi[64];
+  client_header(r, wifi);
   httpd_resp_set_hdr(r, "X-Panel", "LCD7");
 #endif
   httpd_resp_set_hdr(r, "X-Generator", generator);
@@ -359,7 +362,12 @@ static void network() {
   wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
   ESP_ERROR_CHECK(esp_wifi_init(&init));
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+#ifdef CONFIG_MSO_WAVESHARE
+  esp_netif_create_default_wifi_sta();
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
+#else
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+#endif
   wifi_config_t cfg = {};
   strcpy((char *)cfg.ap.ssid, "ESP-Sigrok");
   strcpy((char *)cfg.ap.password, password);
@@ -368,6 +376,9 @@ static void network() {
   cfg.ap.channel = 6;
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
   ESP_ERROR_CHECK(esp_wifi_start());
+#ifdef CONFIG_MSO_WAVESHARE
+  client_start();
+#endif
   ESP_LOGI("MSO", "ESP-Sigrok key %s   http://192.168.4.1", password);
   httpd_handle_t server;
   httpd_config_t conf = HTTPD_DEFAULT_CONFIG();
@@ -383,7 +394,7 @@ static void network() {
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     return httpd_resp_sendstr(r, page);
   };
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &root));
+  add_route(server, root);
   root.uri = "/generator.js";
   root.handler = [](httpd_req_t *r) {
     extern const char js[] asm("_binary_generator_js_start");
@@ -391,7 +402,7 @@ static void network() {
     httpd_resp_set_type(r, "application/javascript");
     return httpd_resp_sendstr(r, js);
   };
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &root));
+  add_route(server, root);
   root.uri = "/library.js";
   root.handler = [](httpd_req_t *r) {
     extern const char library[] asm("_binary_library_js_start");
@@ -399,16 +410,19 @@ static void network() {
     httpd_resp_set_type(r, "application/javascript");
     return httpd_resp_sendstr(r, library);
   };
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &root));
+  add_route(server, root);
   extern void storage_routes(httpd_handle_t);
   storage_routes(server);
+#ifdef CONFIG_MSO_WAVESHARE
+  client_routes(server);
+#endif
   root.uri = "/frame";
   root.handler = read_frame;
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &root));
+  add_route(server, root);
   root.uri = "/settings";
   root.method = HTTP_POST;
   root.handler = configure;
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &root));
+  add_route(server, root);
 }
 extern "C" void app_main() {
   network();

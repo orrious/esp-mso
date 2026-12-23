@@ -101,6 +101,16 @@ Allow three valid one-second samples after startup. Tap **ESP-Sigrok** for volta
 - The panel starts with factory calibration and nominal timing. Tap ESP-Sigrok to select imported corrections. RMS includes DC. Period, frequency and duty require at least two sufficiently consistent, unclipped cycles. Browser-specific calibration trims, zoom, exports, D0 generation and advanced pattern editing remain in the web viewer.
 - Tap **ESP-Sigrok** in the header for the board's persistent Wi-Fi key and instrument serial. Connect to ESP-Sigrok and open **http://192.168.4.1** for optional remote operation. The two interfaces share control. The new board generates its own key on first use.
 
+### Join an existing Wi-Fi network
+
+1. Tap **ESP-Sigrok** on the Waveshare for its access point password. Connect to **ESP-Sigrok** and open [192.168.4.1](http://192.168.4.1).
+2. Open **Wi-Fi**, enter the exact network name and password, then choose **Save and join**. Use a trusted 2.4 GHz WPA2/WPA3 Personal network with DHCP. The SSID can occupy up to 32 UTF-8 bytes and the password must be 8–63 printable ASCII characters.
+3. Tap **ESP-Sigrok** again to see connection status and the assigned LAN address. From a device on that network, open the displayed URL. Enter username **scope** and the separate LAN password shown on the touchscreen. This password changes at each reboot.
+
+The scope keeps its own access point active. Both interfaces control the same instrument. Joining can briefly interrupt the direct connection when the radio changes channel. The scope remembers one network in unencrypted NVS and retries after a failed connection. To replace the saved network or choose **Forget network**, reconnect directly to the access point. The LAN portal cannot change Wi-Fi settings. Networks overlapping the access point subnet `192.168.4.0/24` are rejected. Choose another network if the display reports a conflict.
+
+The portal uses HTTP Basic authentication on the LAN without TLS. Use a trusted private network only. Anyone who can observe the HTTP traffic could recover the LAN login, and authenticated users can control outputs and delete card files. Do not expose the portal to the internet. The OLED target remains access-point only.
+
 ### Building the Waveshare firmware
 
 Use ESP-IDF 5.3 from the project root. Keep this build directory and configuration separate from the original board.
@@ -265,6 +275,7 @@ g++ -std=c++20 -Wall -Werror -Imain main/scope.cpp tests/scope.cpp -o /tmp/test-
 /tmp/test-esp-sigrok
 g++ -std=c++20 -Wall -Werror -Imain tests/battery.cpp -o /tmp/test-mso-battery
 /tmp/test-mso-battery
+g++ -std=c++20 -Wall -Werror -Imain tests/wifi.cpp -o /tmp/test-esp-wifi && /tmp/test-esp-wifi
 node tests/browser.cjs
 node tests/patterns.cjs ../mso-19
 python3 tests/playback.py ../mso-19

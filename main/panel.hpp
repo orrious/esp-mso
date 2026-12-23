@@ -13,6 +13,7 @@ struct View {
   const Frame *frame;
   bool touch, connected = false;
   Correction profile{};
+  char wifi[64]{}, login[13]{};
 };
 struct Panel {
   enum Action { None, Apply, Halt, StartBnc };

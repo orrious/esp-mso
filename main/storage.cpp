@@ -1,5 +1,5 @@
 #include "correction.hpp"
-#include "esp_http_server.h"
+#include "network.hpp"
 #include "nvs.h"
 #include <algorithm>
 #include <cerrno>
@@ -208,12 +208,12 @@ void storage_routes(httpd_handle_t server) {
   uri.uri = "/profiles.json";
   uri.method = HTTP_GET;
   uri.handler = profiles;
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
+  add_route(server, uri);
   uri.method = HTTP_POST;
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
+  add_route(server, uri);
 #ifdef CONFIG_MSO_WAVESHARE
   uri.uri = "/card";
   uri.handler = storage;
-  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
+  add_route(server, uri);
 #endif
 }

@@ -18,7 +18,7 @@ details{border-top:1px solid #344955;padding:10px 0}summary{cursor:pointer;font-
 #meta{margin:5px 0;display:flex;gap:14px;flex-wrap:wrap;font:13px/1.5 monospace}
 [hidden]{display:none!important}
 @media(max-width:640px){body{padding:8px}.row,.toolbar,header{gap:6px}button,select,input{padding:6px}input{width:80px}.meters{gap:3px 12px}}
-nav{display:flex;border-bottom:1px solid #314957;margin-bottom:12px}
+nav{display:flex;flex-wrap:wrap;border-bottom:1px solid #314957;margin-bottom:12px}
 nav button{border:0;border-bottom:3px solid transparent;background:none;color:#9ab3c1;border-radius:0;padding:9px 15px}
 nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
 .pgHead>div,#pgSummary,#pgDuration{margin-right:auto}
@@ -48,10 +48,14 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
 #listing strong,#recordInfo,#space{margin-right:auto}
 #libTab{margin-left:auto}#replayBar{padding:10px 0;color:#ffda81}
 @media(max-width:480px){.pgHead>div{width:100%}nav button{font-size:12px;padding:8px 6px}#listing button{font-size:12px}}
+#wifi input{width:min(260px,80vw)}
+#wifi .pgBox{max-width:780px;padding:16px}
+#joinWifi{background:#63e6c6;color:#092423}
+#forgetWifi{color:#ff9b91}
 </style>
 <header><h1><b>ESP</b>-Sigrok</h1><span id="battery">Battery —</span><output id="status">Connecting…</output>
 <button id="run">Run</button><button id="single">Single</button><button id="stop">Stop</button><button id="freeze">Freeze</button><button id="csv" disabled>CSV</button></header>
-<nav aria-label="Workspace"><button id="scopeTab" aria-pressed="true">Oscilloscope</button><button id="pgTab" aria-pressed="false">Pattern Generator</button><button id="libTab" aria-pressed="false">Library</button></nav>
+<nav aria-label="Workspace"><button id="scopeTab" aria-pressed="true">Oscilloscope</button><button id="pgTab" aria-pressed="false">Pattern Generator</button><button id="libTab" aria-pressed="false">Library</button><button id="wifiTab" aria-pressed="false" hidden>Wi-Fi</button></nav>
 <div id="msg" role="alert"></div>
 <main id="scopeView">
 <div id="replayBar" hidden>Replay · <span id="replayName"></span> <button id="backLive">Return to live</button></div>
@@ -144,6 +148,25 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
    <output id="pgDuration"></output><button id="pgStart" disabled>▶ Start</button><button id="pgStop">■ Stop</button>
   </div>
   <p>3.3 V family · Isolated test leads only. Stop before rewiring. Closing this page does not stop output. Automatic cutoff after 3 minutes.</p>
+ </div>
+</main>
+<main id="wifi" hidden>
+ <h2>Wi-Fi</h2>
+ <div class="pgBox">
+  <strong>Network status</strong> · <output id="netStatus" aria-live="polite"></output>
+  <p>Tap ESP-Sigrok on the touchscreen for the LAN address and login. The LAN password changes at startup.</p>
+  <div id="netSetup" hidden>
+   <h3>Join a network</h3>
+   <p>Use a trusted 2.4 GHz WPA2 or WPA3 Personal network. The portal uses HTTP. Anyone with the LAN login can control the instrument.</p>
+   <div class="row">
+    <label>Network name (SSID)<input id="netName" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label>Wi-Fi password<input id="netPass" type="password" maxlength="63" autocomplete="new-password"></label>
+   </div>
+   <div class="row"><button id="joinWifi">Save and join</button><button id="forgetWifi">Forget network</button></div>
+   <output id="netResult" role="status"></output>
+   <p>The device remembers one network. ESP-Sigrok stays available at 192.168.4.1. Reconnect if Wi-Fi briefly drops during the channel change.</p>
+  </div>
+  <p id="netLocal">Connect directly to ESP-Sigrok at 192.168.4.1 to change Wi-Fi settings.</p>
  </div>
 </main>
 <main id="library" hidden>
@@ -455,6 +478,10 @@ async function poll(){
   const [label,...base]=res.headers.get('X-MSO').split(',');
   const [id,rate,probe,mv,fall,auto,scale,half]=base.map(Number);
   if(res.headers.get('X-Panel')==='LCD7'){
+    $('wifiTab').hidden=false;
+    $('netStatus').textContent=res.headers.get('X-WiFi')||'Access point only';
+    $('netSetup').hidden=res.headers.get('X-WiFi-Setup')!=='1';
+    $('netLocal').hidden=!$('netSetup').hidden;
     $('fixture').hidden=true;
     $('outputs').querySelector('summary').textContent='Test outputs · OUT BNC and D0';
   }

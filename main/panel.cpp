@@ -397,9 +397,13 @@ void Panel::draw(const View &v, Color *fb) {
     return;
   }
   if (page == Network) {
-    c.label(400, 110, blue, "ESP-Sigrok    /    Wi-Fi access point");
-    c.label(400, 165, white, "Password    %s", v.key);
-    c.label(400, 204, white, "http://192.168.4.1");
+    c.label(400, 78, blue, "ESP-Sigrok    /    http://192.168.4.1");
+    c.label(400, 110, white, "AP password    %s", v.key);
+    c.label(400, 150, mint, "LAN    %s", v.wifi);
+    if (v.login[0])
+      c.label(400, 184, white, "User    scope     /     LAN password    %s", v.login);
+    else
+      c.label(400, 184, muted, "Join ESP-Sigrok and open Wi-Fi in the browser");
     if (bat.mv)
       c.label(400, 237, ink, "Battery   %.2f V    /    ~%u%% estimated",
               bat.mv * .001, bat.percent);

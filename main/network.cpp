@@ -1,0 +1,249 @@
+#include "network.hpp"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "lwip/sockets.h"
+#include "mbedtls/base64.h"
+#include "nvs.h"
+#include "wifi_config.hpp"
+#include <cstdio>
+#include <mutex>
+
+namespace {
+std::mutex lock;
+WifiProfile saved{};
+unsigned revision;
+char state[64] = "Access point only", login[13], auth[48];
+bool online, conflict;
+int64_t retry, deadline;
+constexpr int64_t second = 1000000;
+
+bool onAP(httpd_req_t *r) {
+  int fd = httpd_req_to_sockfd(r);
+  auto ipv4 = [](sockaddr_storage &s) -> uint32_t {
+    if (s.ss_family == AF_INET)
+      return ntohl(reinterpret_cast<sockaddr_in *>(&s)->sin_addr.s_addr);
+    auto &ip = reinterpret_cast<sockaddr_in6 *>(&s)->sin6_addr;
+    constexpr uint8_t mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255};
+    if (s.ss_family != AF_INET6 || memcmp(ip.s6_addr, mapped, 12))
+      return 0;
+    uint32_t addr;
+    memcpy(&addr, ip.s6_addr + 12, 4);
+    return ntohl(addr);
+  };
+  sockaddr_storage local{}, peer{};
+  socklen_t n = sizeof local, m = sizeof peer;
+  return !getsockname(fd, (sockaddr *)&local, &n) &&
+         !getpeername(fd, (sockaddr *)&peer, &m) && ipv4(local) == 0xc0a80401 &&
+         (ipv4(peer) >> 8) == 0xc0a804;
+}
+using Handler = esp_err_t (*)(httpd_req_t *);
+esp_err_t dispatch(httpd_req_t *r) {
+  if (!onAP(r)) {
+    char supplied[48] = {};
+    if (httpd_req_get_hdr_value_str(r, "Authorization", supplied,
+                                    sizeof supplied) != ESP_OK ||
+        strcmp(supplied, auth) != 0) {
+      httpd_resp_set_status(r, "401 Unauthorized");
+      httpd_resp_set_hdr(r, "WWW-Authenticate",
+                         "Basic realm=\"ESP-Sigrok LAN\"");
+      return httpd_resp_sendstr(
+          r, "Tap ESP-Sigrok on the touchscreen for the LAN login.");
+    }
+  }
+  return (*static_cast<Handler *>(r->user_ctx))(r);
+}
+void event(void *, esp_event_base_t base, int32_t id, void *data) {
+  std::lock_guard guard(lock);
+  // Ignore late events from an intentionally disconnected station.
+  if (!saved.ssid[0] || (!deadline && !online) || conflict)
+    return;
+  if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+    auto &ip = static_cast<ip_event_got_ip_t *>(data)->ip_info;
+    if (overlapsAP(ntohl(ip.ip.addr), ntohl(ip.netmask.addr))) {
+      strcpy(state, "LAN overlaps 192.168.4.x - use another network");
+      online = false;
+      conflict = true;
+      deadline = 1;
+      return;
+    }
+    snprintf(state, sizeof state, "http://" IPSTR, IP2STR(&ip.ip));
+    online = true;
+    deadline = 0;
+  } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+    strcpy(state, "Waiting for DHCP");
+  } else if ((base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) ||
+             (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP)) {
+    online = false;
+    strcpy(state, "Offline - check network and password. Retrying");
+    deadline = 0;
+    retry = esp_timer_get_time() + 15 * second;
+  }
+}
+// Only this task changes the station. Never block the instrument or HTTP loop.
+void worker(void *) {
+  unsigned applied = 0;
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+    std::unique_lock guard(lock);
+    if (applied != revision) {
+      applied = revision;
+      online = false;
+      deadline = 0;
+      retry = esp_timer_get_time() + second;
+      bool enable = saved.ssid[0];
+      guard.unlock();
+      esp_wifi_disconnect();
+      if (!enable) {
+        wifi_config_t empty{};
+        esp_wifi_set_config(WIFI_IF_STA, &empty);
+      }
+      continue;
+    }
+    if (!saved.ssid[0] || online)
+      continue;
+    auto now = esp_timer_get_time();
+    if (deadline) {
+      if (now < deadline)
+        continue;
+      deadline = 0;
+      retry = now + 15 * second;
+      if (!conflict)
+        strcpy(state, "Connection timeout - retrying");
+      guard.unlock();
+      esp_wifi_disconnect();
+      continue;
+    }
+    if (conflict || now < retry)
+      continue;
+    wifi_config_t cfg{};
+    memcpy(cfg.sta.ssid, saved.ssid, sizeof cfg.sta.ssid);
+    memcpy(cfg.sta.password, saved.key, sizeof cfg.sta.password);
+    cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    cfg.sta.pmf_cfg.capable = true;
+    strcpy(state, "Connecting...");
+    deadline = now + 30 * second;
+    guard.unlock();
+    if (esp_wifi_set_config(WIFI_IF_STA, &cfg) != ESP_OK ||
+        esp_wifi_connect() != ESP_OK) {
+      guard.lock();
+      if (applied == revision) {
+        strcpy(state, "Wi-Fi unavailable - retrying");
+        deadline = 0;
+        retry = now + 15 * second;
+      }
+    }
+  }
+}
+esp_err_t configure(httpd_req_t *r) {
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  if (!onAP(r)) {
+    httpd_resp_set_status(r, "403 Forbidden");
+    return httpd_resp_sendstr(
+        r, "Join ESP-Sigrok Wi-Fi to change network settings.");
+  }
+  if (!httpd_req_get_hdr_value_len(r, "X-MSO-Control") || !r->content_len ||
+      r->content_len > 96)
+    return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST,
+                               "Invalid network request");
+  char payload[96];
+  for (size_t pos = 0; pos < r->content_len;) {
+    int n = httpd_req_recv(r, payload + pos, r->content_len - pos);
+    if (n <= 0)
+      return ESP_FAIL;
+    pos += n;
+  }
+  WifiProfile profile{};
+  if (!parseProfile(payload, r->content_len, profile))
+    return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST,
+                               "Check SSID and password length.");
+  nvs_handle_t store;
+  auto err = nvs_open("network", NVS_READWRITE, &store);
+  if (err == ESP_OK) {
+    err = profile.ssid[0]
+              ? nvs_set_blob(store, "client", &profile, sizeof profile)
+              : nvs_erase_key(store, "client");
+    if (err == ESP_ERR_NVS_NOT_FOUND)
+      err = ESP_OK;
+    if (err == ESP_OK)
+      err = nvs_commit(store);
+    nvs_close(store);
+  }
+  if (err != ESP_OK)
+    return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR,
+                               "Could not save Wi-Fi settings");
+  {
+    std::lock_guard guard(lock);
+    saved = profile;
+    online = conflict = false;
+    deadline = 0;
+    strcpy(state, saved.ssid[0] ? "Connecting..." : "Access point only");
+    ++revision;
+  }
+  return httpd_resp_sendstr(r, "OK");
+}
+} // namespace
+
+void client_start() {
+  esp_fill_random(login, 12);
+  for (int i = 0; i < 12; i++)
+    login[i] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"[uint8_t(login[i]) & 31];
+  char plain[24];
+  snprintf(plain, sizeof plain, "scope:%s", login);
+  size_t n;
+  strcpy(auth, "Basic ");
+  ESP_ERROR_CHECK(mbedtls_base64_encode((unsigned char *)auth + 6,
+                                        sizeof auth - 6, &n,
+                                        (unsigned char *)plain, strlen(plain)));
+  nvs_handle_t store;
+  if (nvs_open("network", NVS_READONLY, &store) == ESP_OK) {
+    size_t size = sizeof saved;
+    if (nvs_get_blob(store, "client", &saved, &size) != ESP_OK ||
+        size != sizeof saved || !saved.valid())
+      saved = {};
+    nvs_close(store);
+  }
+  if (saved.ssid[0]) {
+    ++revision;
+    strcpy(state, "Connecting...");
+  }
+  ESP_ERROR_CHECK(
+      esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, event, nullptr));
+  ESP_ERROR_CHECK(
+      esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, event, nullptr));
+  ESP_ERROR_CHECK(
+      xTaskCreate(worker, "wifi-client", 4096, nullptr, 3, nullptr) == pdPASS
+          ? ESP_OK
+          : ESP_ERR_NO_MEM);
+}
+void client_status(char (&status)[64], char (&key)[13]) {
+  std::lock_guard guard(lock);
+  strcpy(status, state);
+  strcpy(key, online ? login : "");
+}
+void client_header(httpd_req_t *r, char (&status)[64]) {
+  {
+    std::lock_guard guard(lock);
+    strcpy(status, state);
+  }
+  httpd_resp_set_hdr(r, "X-WiFi", status);
+  if (onAP(r))
+    httpd_resp_set_hdr(r, "X-WiFi-Setup", "1");
+}
+void add_route(httpd_handle_t server, httpd_uri_t uri) {
+  static Handler handlers[12];
+  static size_t count = 0;
+  ESP_ERROR_CHECK(count < 12 ? ESP_OK : ESP_ERR_NO_MEM);
+  handlers[count] = uri.handler;
+  uri.user_ctx = &handlers[count++];
+  uri.handler = dispatch;
+  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
+}
+void client_routes(httpd_handle_t server) {
+  httpd_uri_t uri{};
+  uri.uri = "/wifi";
+  uri.method = HTTP_POST;
+  uri.handler = configure;
+  add_route(server, uri);
+}

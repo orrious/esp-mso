@@ -82,6 +82,7 @@ function setupGenerator(){
  let online=false,active=0,busy=false,fixture=0;
  function tab(pg){
   enable();
+  $('wifi').hidden=true;$('wifiTab').setAttribute('aria-pressed','false');
   $('library').hidden=true;$('libTab').setAttribute('aria-pressed','false');
   $('scopeView').hidden=pg;$('pg').hidden=!pg;
   for(const id of ['run','single','stop','freeze','csv'])$(id).hidden=pg;
@@ -89,6 +90,29 @@ function setupGenerator(){
   $('msg').textContent='';
   if(pg)render();else draw();
  }
+ $('wifiTab').onclick=()=>{
+  tab(false);$('scopeTab').setAttribute('aria-pressed','false');$('wifiTab').setAttribute('aria-pressed','true');
+  $('scopeView').hidden=true;$('wifi').hidden=false;
+  for(const id of ['run','single','freeze','csv'])$(id).hidden=true;
+ };
+ async function changeNetwork(forget){
+  const result=$('netResult'),name=new TextEncoder().encode($('netName').value),pass=$('netPass').value;
+  if(forget&&!confirm('Forget the saved network and disconnect from the LAN?'))return;
+  if(!forget&&(!name.length||name.length>32||!/^[ -~]{8,63}$/.test(pass))){
+   result.textContent='Enter a 1–32 byte SSID and an 8–63 character printable ASCII password.';return;
+  }
+  const body=forget?Uint8Array.of(0):Uint8Array.of(name.length,...name,...new TextEncoder().encode(pass));
+  $('joinWifi').disabled=$('forgetWifi').disabled=true;
+  $('netPass').value='';result.textContent='Saving…';
+  try{
+   const res=await fetch('/wifi',{method:'POST',headers:{'X-MSO-Control':'1'},body,signal:AbortSignal.timeout(8000)});
+   result.textContent=res.ok?(forget?'Network forgotten.':'Network saved. Check the status above.'):await res.text();
+   if(res.ok)$('netName').value='';
+  }catch{result.textContent='Connection interrupted. Reconnect to ESP-Sigrok and check status.'}
+  finally{$('joinWifi').disabled=$('forgetWifi').disabled=false}
+ }
+ $('joinWifi').onclick=()=>changeNetwork(false);
+ $('forgetWifi').onclick=()=>changeNetwork(true);
  $('libTab').onclick=()=>{
   tab(false);$('scopeTab').setAttribute('aria-pressed','false');$('libTab').setAttribute('aria-pressed','true');
   $('scopeView').hidden=true;$('library').hidden=false;
