@@ -1,4 +1,5 @@
 #include "network.hpp"
+#include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -48,12 +49,34 @@ void scan_networks() {
   std::lock_guard guard(lock);
   scan = result;
 }
-char state[64] = "Access point only", login[13], auth[48];
-bool online, conflict;
+char state[64] = "Access point only", login[33], auth[64];
+bool online, useClient;
+wifi_config_t accessPoint{};
+bool radioStarted;
+// The worker is the sole radio owner after startup. Configure the AP key
+// before starting the interface, even when returning from a scan.
+bool radio(bool station) {
+  if (radioStarted) {
+    if (esp_wifi_stop() != ESP_OK)
+      return false;
+    radioStarted = false;
+  }
+  if (esp_wifi_set_mode(station ? WIFI_MODE_STA : WIFI_MODE_AP) != ESP_OK)
+    return false;
+  if (!station && esp_wifi_set_config(WIFI_IF_AP, &accessPoint) != ESP_OK)
+    return false;
+  radioStarted = esp_wifi_start() == ESP_OK;
+  if (radioStarted)
+    ESP_LOGI("MSO", "Wi-Fi mode: %s", station ? "station only" : "AP only");
+  return radioStarted;
+}
 int64_t retry, deadline;
 constexpr int64_t second = 1000000;
 
 bool onAP(httpd_req_t *r) {
+  wifi_mode_t mode;
+  if (esp_wifi_get_mode(&mode) != ESP_OK || mode != WIFI_MODE_AP)
+    return false;
   int fd = httpd_req_to_sockfd(r);
   auto ipv4 = [](sockaddr_storage &s) -> uint32_t {
     if (s.ss_family == AF_INET)
@@ -73,17 +96,20 @@ bool onAP(httpd_req_t *r) {
          (ipv4(peer) >> 8) == 0xc0a804;
 }
 using Handler = esp_err_t (*)(httpd_req_t *);
+bool authorized(const char *value) {
+  std::lock_guard guard(lock);
+  return auth[0] && !strcmp(value, auth);
+}
 esp_err_t dispatch(httpd_req_t *r) {
   if (!onAP(r)) {
-    char supplied[48] = {};
+    char supplied[sizeof auth] = {};
     if (httpd_req_get_hdr_value_str(r, "Authorization", supplied,
                                     sizeof supplied) != ESP_OK ||
-        strcmp(supplied, auth) != 0) {
+        !authorized(supplied)) {
       httpd_resp_set_status(r, "401 Unauthorized");
-      httpd_resp_set_hdr(r, "WWW-Authenticate",
-                         "Basic realm=\"ESP-MSO LAN\"");
+      httpd_resp_set_hdr(r, "WWW-Authenticate", "Basic realm=\"ESP-MSO LAN\"");
       return httpd_resp_sendstr(
-          r, "Tap ESP-MSO on the touchscreen for the LAN login.");
+          r, "Tap Settings on the touchscreen for the LAN login.");
     }
   }
   return (*static_cast<Handler *>(r->user_ctx))(r);
@@ -91,18 +117,12 @@ esp_err_t dispatch(httpd_req_t *r) {
 void event(void *, esp_event_base_t base, int32_t id, void *data) {
   std::lock_guard guard(lock);
   // Ignore late events from an intentionally disconnected station.
-  if (!saved.ssid[0] || (!deadline && !online) || conflict)
+  if (!useClient || (!deadline && !online))
     return;
   if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     auto &ip = static_cast<ip_event_got_ip_t *>(data)->ip_info;
-    if (overlapsAP(ntohl(ip.ip.addr), ntohl(ip.netmask.addr))) {
-      strcpy(state, "LAN overlaps 192.168.4.x - use another network");
-      online = false;
-      conflict = true;
-      deadline = 1;
-      return;
-    }
     snprintf(state, sizeof state, "http://" IPSTR, IP2STR(&ip.ip));
+    ESP_LOGI("MSO", "Wi-Fi client got DHCP address %s", state);
     online = true;
     deadline = 0;
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
@@ -122,25 +142,52 @@ void worker(void *) {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     std::unique_lock guard(lock);
     if (applied != revision) {
-      applied = revision;
+      auto target = revision;
+      bool station = useClient;
       online = false;
       deadline = 0;
-      retry = esp_timer_get_time() + second;
-      bool enable = saved.ssid[0];
       guard.unlock();
-      esp_wifi_disconnect();
-      if (!enable) {
-        wifi_config_t empty{};
-        esp_wifi_set_config(WIFI_IF_STA, &empty);
+      // Let a portal save finish its response before taking down the AP.
+      vTaskDelay(pdMS_TO_TICKS(350));
+      bool ok = radio(station);
+      guard.lock();
+      if (target != revision)
+        continue;
+      if (!ok) {
+        strcpy(state, "Wi-Fi start failed. Retrying");
+        continue;
+      }
+      applied = target;
+      retry = 0;
+      strcpy(state, station ? "Connecting..." : "Access point only");
+    }
+    if (scan.busy) {
+      bool restoreAP = !useClient;
+      auto target = revision;
+      bool connecting = deadline != 0;
+      if (connecting)
+        deadline = 0;
+      guard.unlock();
+      if (connecting)
+        esp_wifi_disconnect();
+      if (!restoreAP || radio(true))
+        scan_networks();
+      else {
+        std::lock_guard update(lock);
+        scan.busy = false;
+        scan.failed = true;
+      }
+      guard.lock();
+      if (restoreAP && revision == target) {
+        guard.unlock();
+        bool ok = radio(false);
+        guard.lock();
+        if (!ok)
+          ++revision;
       }
       continue;
     }
-    if (scan.busy && !deadline) {
-      guard.unlock();
-      scan_networks();
-      continue;
-    }
-    if (!saved.ssid[0] || online)
+    if (!useClient || online)
       continue;
     auto now = esp_timer_get_time();
     if (deadline) {
@@ -148,13 +195,12 @@ void worker(void *) {
         continue;
       deadline = 0;
       retry = now + 15 * second;
-      if (!conflict)
-        strcpy(state, "Connection timeout - retrying");
+      strcpy(state, "Connection timeout - retrying");
       guard.unlock();
       esp_wifi_disconnect();
       continue;
     }
-    if (conflict || now < retry)
+    if (now < retry)
       continue;
     wifi_config_t cfg{};
     memcpy(cfg.sta.ssid, saved.ssid, sizeof cfg.sta.ssid);
@@ -180,8 +226,8 @@ esp_err_t configure(httpd_req_t *r) {
   httpd_resp_set_hdr(r, "Cache-Control", "no-store");
   if (!onAP(r)) {
     httpd_resp_set_status(r, "403 Forbidden");
-    return httpd_resp_sendstr(
-        r, "Join ESP-MSO Wi-Fi to change network settings.");
+    return httpd_resp_sendstr(r,
+                              "Join ESP-MSO Wi-Fi to change network settings.");
   }
   if (!httpd_req_get_hdr_value_len(r, "X-MSO-Control") || !r->content_len ||
       r->content_len > 96)
@@ -217,18 +263,22 @@ void read_scan(WifiScan &result) {
   std::lock_guard guard(lock);
   result = scan;
 }
-bool save_client(const WifiProfile &profile) {
-  if (profile.ssid[0] && !profile.valid())
+// Store mode independently so going back to AP retains the saved client.
+static bool persist(bool client, const WifiProfile &profile,
+                    bool changeProfile) {
+  if ((client || profile.ssid[0]) && !profile.valid())
     return false;
-  std::lock_guard guard(lock);
   nvs_handle_t store;
   auto err = nvs_open("network", NVS_READWRITE, &store);
   if (err == ESP_OK) {
-    err = profile.ssid[0]
-              ? nvs_set_blob(store, "client", &profile, sizeof profile)
-              : nvs_erase_key(store, "client");
+    if (changeProfile)
+      err = profile.ssid[0]
+                ? nvs_set_blob(store, "client", &profile, sizeof profile)
+                : nvs_erase_key(store, "client");
     if (err == ESP_ERR_NVS_NOT_FOUND)
       err = ESP_OK;
+    if (err == ESP_OK)
+      err = nvs_set_u8(store, "station", client);
     if (err == ESP_OK)
       err = nvs_commit(store);
     nvs_close(store);
@@ -237,38 +287,82 @@ bool save_client(const WifiProfile &profile) {
     return false;
   {
     saved = profile;
-    online = conflict = false;
+    useClient = client;
+    online = false;
     deadline = 0;
-    strcpy(state, saved.ssid[0] ? "Connecting..." : "Access point only");
+    strcpy(state, client ? "Connecting..." : "Starting access point...");
     ++revision;
   }
   xTaskNotifyGive(clientTask);
   return true;
 }
 
-void client_start() {
-  esp_fill_random(login, 12);
-  for (int i = 0; i < 12; i++)
-    login[i] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"[uint8_t(login[i]) & 31];
-  char plain[24];
-  snprintf(plain, sizeof plain, "scope:%s", login);
+bool save_client(const WifiProfile &profile) {
+  std::lock_guard guard(lock);
+  return persist(profile.ssid[0], profile, true);
+}
+bool select_client(bool client) {
+  std::lock_guard guard(lock);
+  return persist(client, saved, false);
+}
+static bool install_login(const char *value, bool persistKey) {
+  if (!validLogin(value))
+    return false;
+  char plain[40], next[64] = "Basic ";
+  snprintf(plain, sizeof plain, "scope:%s", value);
   size_t n;
-  strcpy(auth, "Basic ");
-  ESP_ERROR_CHECK(mbedtls_base64_encode((unsigned char *)auth + 6,
-                                        sizeof auth - 6, &n,
-                                        (unsigned char *)plain, strlen(plain)));
+  if (mbedtls_base64_encode((unsigned char *)next + 6, sizeof next - 6, &n,
+                            (unsigned char *)plain, strlen(plain)))
+    return false;
+  if (persistKey) {
+    nvs_handle_t store;
+    if (nvs_open("network", NVS_READWRITE, &store) != ESP_OK)
+      return false;
+    bool ok = nvs_set_str(store, "lan_key", value) == ESP_OK &&
+              nvs_commit(store) == ESP_OK;
+    nvs_close(store);
+    if (!ok)
+      return false;
+  }
+  std::lock_guard guard(lock);
+  strcpy(login, value);
+  strcpy(auth, next);
+  return true;
+}
+bool save_login(const char *value) { return install_login(value, true); }
+void client_start(const wifi_config_t &ap) {
+  accessPoint = ap;
+  uint8_t preferred = 0;
   nvs_handle_t store;
-  if (nvs_open("network", NVS_READONLY, &store) == ESP_OK) {
+  char initial[33]{};
+  auto result = nvs_open("network", NVS_READONLY, &store);
+  if (result == ESP_OK) {
+    size_t length = sizeof initial;
+    result = nvs_get_str(store, "lan_key", initial, &length);
     size_t size = sizeof saved;
     if (nvs_get_blob(store, "client", &saved, &size) != ESP_OK ||
         size != sizeof saved || !saved.valid())
       saved = {};
+    nvs_get_u8(store, "station", &preferred);
     nvs_close(store);
   }
-  if (saved.ssid[0]) {
-    ++revision;
+  useClient = preferred == 1 && saved.valid();
+  ESP_ERROR_CHECK(radio(useClient) ? ESP_OK : ESP_FAIL);
+  if (useClient) {
     strcpy(state, "Connecting...");
   }
+
+  if (result == ESP_ERR_NVS_NOT_FOUND) {
+    esp_fill_random(initial, 12);
+    for (int i = 0; i < 12; i++)
+      initial[i] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"[uint8_t(initial[i]) & 31];
+    if (save_login(initial))
+      ESP_LOGI("MSO", "LAN login initialized");
+  } else if (result == ESP_OK && install_login(initial, false)) {
+    ESP_LOGI("MSO", "LAN login restored");
+  }
+  if (!login[0])
+    ESP_LOGE("MSO", "LAN access locked. Set LAN login in Settings.");
   ESP_ERROR_CHECK(
       esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, event, nullptr));
   ESP_ERROR_CHECK(
@@ -278,10 +372,13 @@ void client_start() {
                       ? ESP_OK
                       : ESP_ERR_NO_MEM);
 }
-void client_status(char (&status)[64], char (&key)[13]) {
+void client_status(char (&status)[64], char (&key)[33], bool &client,
+                   char (&ssid)[33]) {
   std::lock_guard guard(lock);
   strcpy(status, state);
-  strcpy(key, online ? login : "");
+  strcpy(key, login);
+  client = useClient;
+  strcpy(ssid, saved.ssid);
 }
 void client_header(httpd_req_t *r, char (&status)[64]) {
   {

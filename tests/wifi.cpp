@@ -2,10 +2,9 @@
 #include <cassert>
 #include <string>
 int main() {
-  assert(overlapsAP(0xc0a804bb, 0xffffff00));
-  assert(overlapsAP(0xc0a80501, 0xfffffc00));
-  assert(!overlapsAP(0xc0a80501, 0xffffff00));
-  assert(!overlapsAP(0x0a000001, 0xff000000));
+  assert(validLogin("12345678") && validLogin(std::string(32, '!').c_str()));
+  assert(!validLogin("1234567") && !validLogin("1234567\n") &&
+         !validLogin(std::string(33, 'x').c_str()));
   WifiProfile p;
   auto check = [&](std::string ssid, std::string pass) {
     auto data = char(ssid.size()) + ssid + pass;

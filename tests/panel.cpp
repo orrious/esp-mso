@@ -15,7 +15,8 @@ int main(int argc, char **argv) {
     q.input(test, 160, 339);
     q.input(test, 560, 339);
     assert(q.corrected && q.clockCorrected);
-    q.input(test, 334, 446);
+    q.input(test, 130, 446);
+    assert(q.page == Panel::ScopeView);
     q.draw(test, buf);
     assert(q.input(test, 340, 200) == Panel::Apply);
     assert(test.settings.mv == 80);

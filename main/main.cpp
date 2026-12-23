@@ -1,10 +1,10 @@
 #include "bootloader_random.h"
-#include "network.hpp"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "fixture.hpp"
+#include "network.hpp"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "peripherals.hpp"
@@ -121,7 +121,8 @@ static void peripherals(void *) {
            sequence,  valid ? &snapshot : nullptr,
            false,     attached && !simulated};
     }
-    client_status(v.wifi, v.login);
+    v.batteryEnabled = battery_enabled();
+    client_status(v.wifi, v.login, v.client, v.ssid);
     v.profile = device_correction(v.cal.serial, v.settings.probe);
     Panel::Action action = Panel::None;
     if (panel_poll(v, action)) {
@@ -139,6 +140,10 @@ static void peripherals(void *) {
                  !requested.output && drive_allowed(v.settings, attached))
           arm_locked(v.settings, Running);
       }
+    }
+    if (v.batteryEnabled != battery_enabled()) {
+      next = 0;
+      sample = {};
     }
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(12));
 #else
@@ -185,7 +190,10 @@ static esp_err_t read_frame(httpd_req_t *r) {
   bool available;
   {
     std::lock_guard lock(guard);
-    battery.format(reading);
+    if (battery_enabled())
+      battery.format(reading);
+    else
+      strcpy(reading, "off");
     const bool playing = requested.output == Pattern;
     snprintf(
         generator, sizeof generator, "%d,%d,%d,%lld", attached && !simulated,
@@ -364,9 +372,6 @@ static void network() {
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 #ifdef CONFIG_MSO_WAVESHARE
   esp_netif_create_default_wifi_sta();
-  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
-#else
-  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
 #endif
   wifi_config_t cfg = {};
   strcpy((char *)cfg.ap.ssid, "ESP-MSO");
@@ -374,12 +379,14 @@ static void network() {
   cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
   cfg.ap.max_connection = 3;
   cfg.ap.channel = 6;
+#ifdef CONFIG_MSO_WAVESHARE
+  client_start(cfg);
+#else
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
   ESP_ERROR_CHECK(esp_wifi_start());
-#ifdef CONFIG_MSO_WAVESHARE
-  client_start();
-#endif
   ESP_LOGI("MSO", "ESP-MSO key %s   http://192.168.4.1", password);
+#endif
   httpd_handle_t server;
   httpd_config_t conf = HTTPD_DEFAULT_CONFIG();
   conf.max_uri_handlers = 12;

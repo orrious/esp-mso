@@ -44,7 +44,9 @@ setImmediate(async()=>{
  assert(Math.abs(env.measure(rc,.0005,.01).tr-.02197)<.00005);
  assert.equal(m.tr,undefined);
  assert.equal($('battery').textContent,'Battery 3.950 V  82%');
+ battery='off';await env.poll();assert.equal($('battery').hidden,true);
  connected=false;battery='--.--- V  --%';await env.poll();assert.equal($('battery').textContent,'Battery --.--- V  --%');
+ assert.equal($('battery').hidden,false);
  await $('freeze').onclick();battery='4.120 V  99%';await env.poll();assert.equal($('battery').textContent,'Battery 4.120 V  99%');
  assert.equal($('status').textContent,'FROZEN');
  offline=true;await env.poll();assert.equal($('battery').textContent,'Battery —');

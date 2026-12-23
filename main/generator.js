@@ -106,9 +106,9 @@ function setupGenerator(){
   $('netPass').value='';result.textContent='Saving…';
   try{
    const res=await fetch('/wifi',{method:'POST',headers:{'X-MSO-Control':'1'},body,signal:AbortSignal.timeout(8000)});
-   result.textContent=res.ok?(forget?'Network forgotten.':'Network saved. Check the status above.'):await res.text();
+   result.textContent=res.ok?(forget?'Network forgotten.':'Switching to client mode. Check the touchscreen for the new address.'):await res.text();
    if(res.ok)$('netName').value='';
-  }catch{result.textContent='Connection interrupted. Reconnect to ESP-MSO and check status.'}
+  }catch{result.textContent='Connection changed. Check Settings on the touchscreen.'}
   finally{$('joinWifi').disabled=$('forgetWifi').disabled=false}
  }
  $('joinWifi').onclick=()=>changeNetwork(false);

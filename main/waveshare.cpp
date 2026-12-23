@@ -135,12 +135,27 @@ bool panel_poll(View &v, Panel::Action &action) {
       down = true;
       dirty = true;
       action = ui.input(v, x, y);
-      if (action == Panel::Scan) {
+      if (action == Panel::ToggleBattery) {
+        ui.saveError = !set_battery_enabled(!v.batteryEnabled);
+        action = Panel::None;
+      } else if (action == Panel::SaveLogin) {
+        if (save_login(ui.draft.key)) {
+          ui.clearEntry();
+          ui.loginSaved = true;
+          ui.page = Panel::Network;
+        } else
+          ui.saveError = true;
+        action = Panel::None;
+      } else if (action == Panel::Scan) {
         request_scan();
         read_scan(ui.scan);
         action = Panel::None;
-      } else if (action == Panel::Join || action == Panel::Forget) {
-        bool ok = save_client(ui.draft);
+      } else if (action == Panel::Join || action == Panel::Forget ||
+                 action == Panel::UseAP || action == Panel::UseClient) {
+        bool ok = action == Panel::UseAP || action == Panel::UseClient
+                      ? select_client(action == Panel::UseClient)
+                      : save_client(ui.draft);
+        client_status(v.wifi, v.login, v.client, v.ssid);
         ui.clearEntry();
         ui.saveError = !ok;
         ui.page = ok ? Panel::Network : Panel::Networks;

@@ -2,7 +2,7 @@
 
 ESP32-S3 host for the Link Instruments MSO-19.2. Two firmware targets share the USB driver, acquisition settings and web viewer. The **Waveshare ESP32-S3-Touch-LCD-7** runs the scope directly on its touchscreen. The original dual-USB board uses an optional SSD1306 and a browser. Both start capturing automatically.
 
-Connect to **ESP-MSO** with the Wi-Fi key shown on the device and open [192.168.4.1](http://192.168.4.1). The touchscreen works offline. This independent project currently controls the MSO-19.2 directly. Desktop PulseView connectivity is a proposed feature. The desktop compatibility header in `main/stream.hpp` and the `tests/live.cpp` fixture are for legacy client builds only. The firmware does not expose a TCP stream on port 19192.
+In access point mode, connect to **ESP-MSO** with the Wi-Fi key shown on the device and open [192.168.4.1](http://192.168.4.1). The touchscreen works offline. This independent project currently controls the MSO-19.2 directly. Desktop PulseView connectivity is a proposed feature. The desktop compatibility header in `main/stream.hpp` and the `tests/live.cpp` fixture are for legacy client builds only. The firmware does not expose a TCP stream on port 19192.
 
 ### Getting started
 
@@ -46,7 +46,7 @@ Use **Library → Import profiles.json** to merge Phosphor correction entries by
 
 Published images contain no instrument-specific corrections. Import your own profile through the Library. For a distributable build pass `-D ESP_MSO_PUBLIC_BUILD=ON` to idf.py. By default a build from adjacent checkouts embeds `../mso-19/profiles.json` as its default. Standalone copies use `main/profiles.json`. A stored import takes precedence across reboots and app-only updates. Reimport after changing the native file. There is no background synchronization.
 
-Select **User** under **Calibration and references** to apply the 1× or 10× fit. Enable the clock correction separately. On the Waveshare, tap **ESP-MSO** and use the two calibration buttons. Each display starts with factory voltage and nominal timing. Measured times include the selected clock correction. The touchscreen timebase grid stays nominal. Manual zero is local to the viewer and is never exported. The conversion is `(factory_volts - offset) * gain`, and sample time divides the nominal interval by `1 + clock_ppm / 1000000`.
+Select **User** under **Calibration and references** to apply the 1× or 10× fit. Enable the clock correction separately. On the Waveshare, tap **Settings** and use the two calibration buttons. Each display starts with factory voltage (instrument calibration) and nominal timing (rated sample clock). “Only” means no matching user correction is available for that control. Measured times include the selected clock correction. The touchscreen timebase grid stays nominal. Manual zero is local to the viewer and is never exported. The conversion is `(factory_volts - offset) * gain`, and sample time divides the nominal interval by `1 + clock_ppm / 1000000`.
 
 ### SD card and capture replay
 
@@ -87,7 +87,9 @@ The [Waveshare schematic, pages 1 and 2](https://files.waveshare.com/wiki/ESP32-
 
 Disconnect the battery and all USB power first. Connect TP1 to J8 **AD** (GPIO6). At J8 connect a **1 MΩ 1% resistor** and **100 nF ceramic capacitor** in parallel from AD to GND. Leave 3V3 open. Follow the pin labels. Never connect raw cell voltage to AD. The resistor increases the divider ratio to 3.2, giving about 1.31 V at full charge, with margin for the [ESP32-S3 ADC startup limit](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html). The firmware uses this ratio by default. Reserve J8 for this circuit.
 
-Allow three valid one-second samples after startup. Tap **ESP-MSO** for voltage. The header shows an approximate percentage, amber at 30% and red at 15%. An invalid reading displays **--%**. Charging can make the estimate high and heavy loads can make it low. The gauge estimates voltage and provides no charging control or low-voltage protection. DONE and CHARGE are independent hardware indicators.
+**Settings → Battery installed** is checked by default. Clear it on a USB-only unit to stop voltage sampling and hide the gauge on the panel and in the browser. The checkbox persists across restarts and has no effect on the charger or power supply.
+
+Allow three valid one-second samples after startup or re-enabling the gauge. Tap **Settings** for voltage. The header shows an approximate percentage, amber at 30% and red at 15%. An invalid reading displays **--%**. Charging can make the estimate high and heavy loads can make it low. The gauge estimates voltage and provides no charging control or low-voltage protection. DONE and CHARGE are independent hardware indicators.
 
 ### Using the panel
 
@@ -98,17 +100,27 @@ Allow three valid one-second samples after startup. Tap **ESP-MSO** for voltage.
 - Tap **Edge** to choose edge, pulse width, logic, I²C or SPI triggering and move the trigger position. Pulse width steps by one sample near the center and ten at the ends. For digital matches tap the low eight bits to cycle X, 0 and 1. Set longer serial matches in the browser. T marks the requested sample.
 - Yellow labels give probe voltage at each major horizontal line. Mixed mode labels every second line. Blue labels show elapsed time from sample zero, with the unit at the lower left. T marks the requested trigger position. The final 23 sample intervals extend beyond the tenth division.
 - **Fit volts** centers and scales the analog trace. The voltage buttons change display scale. **D0 - D7** adds synchronized digital lanes. **Cursors** switches grid touches to dragging the nearest sample marker. Read A, B, ΔV and absolute ΔT below the trace. Stop first to measure a fixed record.
-- The panel starts with factory calibration and nominal timing. Tap ESP-MSO to select imported corrections. RMS includes DC. Period, frequency and duty require at least two sufficiently consistent, unclipped cycles. Browser-specific calibration trims, zoom, exports, D0 generation and advanced pattern editing remain in the web viewer.
-- Tap **ESP-MSO** in the header for the board's persistent Wi-Fi key and instrument serial. Connect to ESP-MSO and open **http://192.168.4.1** for optional remote operation. The two interfaces share control. The new board generates its own key on first use.
+- The panel starts with factory calibration and nominal timing. Tap Settings to select imported corrections. RMS includes DC. Period, frequency and duty require at least two sufficiently consistent, unclipped cycles. Browser-specific calibration trims, zoom, exports, D0 generation and advanced pattern editing remain in the web viewer.
+- Tap the **Settings** gear in the upper left to change Wi-Fi mode, view battery voltage and instrument serial, select calibration or open input settings.
 
-### Join an existing Wi-Fi network
+### Wi-Fi modes on the Waveshare
+
+The radio runs in one mode at a time. The board remembers your choice after restart. The first upgrade from dual mode starts in **Access point** mode and retains the saved network.
+
+| Access point | Client |
+| --- | --- |
+| ![AP settings example](docs/wifi-settings.png) | ![Client settings example](docs/wifi-client.png) |
+
+- **Access point** starts the ESP-MSO network at [192.168.4.1](http://192.168.4.1). Switching back keeps your saved client credentials.
+- **Client** reconnects to the saved network, or opens the scanner if none is saved. The ESP-MSO hotspot turns off. If joining fails, the scope keeps retrying. Tap **Access point** to restore direct access at any time.
+- **Scan networks** finds another network. Scanning pauses the access point briefly, then restores it until you save a selection. Clients connected to the hotspot may need to reconnect.
 
 **On the touchscreen**
 
-1. Tap **ESP-MSO → Wi-Fi setup**. Scanning runs in the background and can take longer if a connection attempt is in progress.
+1. Tap **Settings → Scan networks**.
 2. Tap your network. The list shows up to 20 distinct 2.4 GHz WPA2/WPA3 Personal names, strongest first. Use **Previous**, **Next**, **Rescan**, or **Other...** to enter a hidden name. The panel displays printable ASCII and substitutes question marks for unsupported characters. Selecting a scanned name retains the original bytes.
 3. Enter the password. **Shift** toggles uppercase, **#+=** opens symbols and **Show** reveals the masked password. **Back** discards the entry. Two minutes of inactivity clears it automatically.
-4. Tap **Save & join**. This replaces the saved network immediately. Check the status on the information screen for the assigned address and LAN login. If the password was wrong, enter it again. To remove the saved network, choose **Wi-Fi setup → Forget → Forget network**.
+4. Tap **Save & join**. This replaces the saved network immediately. Check Settings for the assigned address and tap LAN login for the browser password. If the password was wrong, enter it again. To remove the saved network, choose **Scan networks → Forget → Forget network**.
 
 | Scan results (simulated) | On-screen keyboard |
 | --- | --- |
@@ -116,11 +128,17 @@ Allow three valid one-second samples after startup. Tap **ESP-MSO** for voltage.
 
 **From the web portal**
 
-1. Tap **ESP-MSO** on the Waveshare for its access point password. Connect to **ESP-MSO** and open [192.168.4.1](http://192.168.4.1).
+1. Tap **Settings → Access point** on the Waveshare to see the password. Connect to **ESP-MSO** and open [192.168.4.1](http://192.168.4.1).
 2. Open **Wi-Fi**, enter the exact network name and password, then choose **Save and join**. Use a trusted 2.4 GHz WPA2/WPA3 Personal network with DHCP. The SSID can occupy up to 32 UTF-8 bytes and the password must be 8–63 printable ASCII characters.
-3. Tap **ESP-MSO** again to see connection status and the assigned LAN address. From a device on that network, open the displayed URL. Enter username **scope** and the separate LAN password shown on the touchscreen. This password changes at each reboot.
+3. Tap **Settings** again to see connection status and the assigned LAN address. From a device on that network, open the displayed URL. Sign in as **scope** with the LAN password.
 
-The scope keeps its own access point active. Both interfaces control the same instrument. Joining can briefly interrupt the direct connection when the radio changes channel. The scope remembers one network in unencrypted NVS and retries after a failed connection. To change the network from a browser, reconnect directly to the access point. The LAN portal cannot change Wi-Fi settings. Networks overlapping the access point subnet `192.168.4.0/24` are rejected. Choose another network if the display reports a conflict.
+**LAN login**
+
+Tap **Settings → LAN login → Show** to read the current password. Typing replaces the entire password. Enter 8–32 printable ASCII characters and tap **Save**. **Back** discards edits. The change applies immediately, so a browser using the old password may prompt again. The first password is generated once. The password is stored in unencrypted NVS and survives reboots, application-only updates and forgetting a network. Use a unique password. This setting leaves the hotspot and router passwords unchanged.
+
+![LAN password editor with masked example](docs/wifi-login.png)
+
+Saving from the web portal disconnects the access point. Rejoin the same LAN as the scope and use the address shown on the touchscreen. The scope stores one network in unencrypted NVS. To change Wi-Fi settings from a browser, first select **Access point** on the touchscreen.
 
 The portal uses HTTP Basic authentication on the LAN without TLS. Use a trusted private network only. Anyone who can observe the HTTP traffic could recover the LAN login, and authenticated users can control outputs and delete card files. Do not expose the portal to the internet. The OLED target remains access-point only.
 

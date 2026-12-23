@@ -14,10 +14,23 @@ struct View {
   const Frame *frame;
   bool touch, connected = false;
   Correction profile{};
-  char wifi[64]{}, login[13]{};
+  char wifi[64]{}, login[33]{}, ssid[33]{};
+  bool client = false, batteryEnabled = true;
 };
 struct Panel {
-  enum Action { None, Apply, Halt, StartBnc, Scan, Join, Forget };
+  enum Action {
+    None,
+    Apply,
+    Halt,
+    StartBnc,
+    Scan,
+    Join,
+    Forget,
+    UseAP,
+    SaveLogin,
+    ToggleBattery,
+    UseClient
+  };
   enum Page {
     ScopeView,
     Setup,
@@ -32,7 +45,8 @@ struct Panel {
   WifiProfile draft{};
   int first = 0;
   bool uppercase = false, symbols = false, reveal = false, naming = false,
-       saveError = false;
+       saveError = false, editingLogin = false, replaceLogin = false,
+       loginSaved = false;
   void clearEntry();
   Action wifiInput(int x, int y);
   unsigned confirmRevision = 0;

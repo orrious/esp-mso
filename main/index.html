@@ -154,7 +154,7 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
  <h2>Wi-Fi</h2>
  <div class="pgBox">
   <strong>Network status</strong> · <output id="netStatus" aria-live="polite"></output>
-  <p>Tap ESP-MSO on the touchscreen for the LAN address and login. The LAN password changes at startup.</p>
+  <p>Tap Settings on the touchscreen for the LAN address and login. Use Settings → LAN login to view or change the saved password for scope.</p>
   <div id="netSetup" hidden>
    <h3>Join a network</h3>
    <p>Use a trusted 2.4 GHz WPA2 or WPA3 Personal network. The portal uses HTTP. Anyone with the LAN login can control the instrument.</p>
@@ -164,9 +164,9 @@ nav [aria-pressed=true]{border-color:#63e6c6;color:#63e6c6}
    </div>
    <div class="row"><button id="joinWifi">Save and join</button><button id="forgetWifi">Forget network</button></div>
    <output id="netResult" role="status"></output>
-   <p>The device remembers one network. ESP-MSO stays available at 192.168.4.1. Reconnect if Wi-Fi briefly drops during the channel change.</p>
+   <p>Save and join switches to client mode and disconnects this access point. Read the new address under Settings on the touchscreen.</p>
   </div>
-  <p id="netLocal">Connect directly to ESP-MSO at 192.168.4.1 to change Wi-Fi settings.</p>
+  <p id="netLocal">Use Settings on the touchscreen to change networks or switch to Access point.</p>
  </div>
 </main>
 <main id="library" hidden>
@@ -490,7 +490,9 @@ async function poll(){
   const bytes=new Uint8Array(await res.arrayBuffer());
   if(typeof generatorStatus==='function')generatorStatus(res.headers.get('X-Generator'),active,pwmCode,label,request);
   serial=extra[11];
-  $('battery').textContent='Battery '+(res.headers.get('X-Battery')||'—');
+  const charge=res.headers.get('X-Battery');
+  $('battery').hidden=charge==='off';
+  $('battery').textContent='Battery '+(charge||'—');
   $('out').textContent=active?['','OUT 1 kHz','D0 1 kHz','Pattern'][active]:pwmCode===3074?'GPIO4 · PWM 0':pwmCode===3073?'GPIO4 · 10 Hz':pwmCode?'GPIO4 · PWM '+pwmCode:'';
   if(typeof frameInfo==='function')frameInfo(label,id,res.headers.get('X-Panel'));
   if(hold||drag||replaying)return;

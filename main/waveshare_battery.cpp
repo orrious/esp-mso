@@ -2,7 +2,9 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
+#include "nvs.h"
 #include "peripherals.hpp"
+#include <atomic>
 
 namespace {
 adc_oneshot_unit_handle_t unit;
@@ -10,6 +12,7 @@ adc_cali_handle_t calibration;
 constexpr auto channel = ADC_CHANNEL_5; // GPIO6, J8 Sensor AD
 constexpr auto attenuation = ADC_ATTEN_DB_6;
 CellFilter filter;
+std::atomic<bool> enabled{true};
 esp_err_t setup() {
   adc_oneshot_unit_init_cfg_t init = {};
   init.unit_id = ADC_UNIT_1;
@@ -46,7 +49,30 @@ unsigned sample_mv() {
   return (mv * CONFIG_MSO_DIVIDER_MILLI + 500) / 1000;
 }
 } // namespace
+bool battery_enabled() { return enabled.load(); }
+bool set_battery_enabled(bool value) {
+  nvs_handle_t store;
+  if (nvs_open("panel", NVS_READWRITE, &store) != ESP_OK)
+    return false;
+  bool ok = nvs_set_u8(store, "battery", value) == ESP_OK &&
+            nvs_commit(store) == ESP_OK;
+  nvs_close(store);
+  if (ok) {
+    filter = {};
+    enabled = value;
+  }
+  return ok;
+}
 void gauge_init(i2c_master_bus_handle_t) {
+  nvs_handle_t store;
+  if (nvs_open("panel", NVS_READONLY, &store) == ESP_OK) {
+    uint8_t value = 1;
+    if (nvs_get_u8(store, "battery", &value) == ESP_OK)
+      enabled = value != 0;
+    nvs_close(store);
+  }
+  ESP_LOGI("MSO", "Battery monitoring %s",
+           battery_enabled() ? "enabled" : "disabled");
   auto err = setup();
   if (err != ESP_OK)
     ESP_LOGW("MSO", "Battery ADC unavailable: %s", esp_err_to_name(err));
@@ -54,7 +80,7 @@ void gauge_init(i2c_master_bus_handle_t) {
     ESP_LOGI("MSO", "Battery ADC ready on GPIO6");
 }
 Battery read_battery() {
-  if (!calibration)
+  if (!battery_enabled() || !calibration)
     return {};
   auto b = filter.update(sample_mv());
   static unsigned ticks;

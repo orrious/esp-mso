@@ -1,9 +1,14 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
-// IPv4 addresses in host order. Compare the common prefix of both subnets.
-inline bool overlapsAP(uint32_t address, uint32_t mask) {
-  return ((address ^ 0xc0a80401U) & mask & 0xffffff00U) == 0;
+inline bool validLogin(const char *value) {
+  size_t n = strnlen(value, 33);
+  if (n < 8 || n > 32)
+    return false;
+  for (size_t i = 0; i < n; i++)
+    if (value[i] < 32 || value[i] > 126)
+      return false;
+  return true;
 }
 struct WifiProfile {
   char ssid[33]{}, key[64]{};

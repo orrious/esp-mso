@@ -161,7 +161,8 @@ void drawWifi(Canvas &c, const Panel &p) {
   c.button(680, 0, 120, 56, "Stop", red);
   if (p.page == Panel::ForgetConfirm) {
     c.label(400, 140, white, "Forget the saved network?");
-    c.label(400, 190, muted, "The ESP-MSO access point will stay on.");
+    c.label(400, 190, muted,
+            "This removes the saved password and selects AP mode.");
     c.button(70, 280, 320, 86, "Cancel");
     c.button(410, 280, 320, 86, "Forget network", red);
     return;
@@ -200,21 +201,29 @@ void drawWifi(Canvas &c, const Panel &p) {
   }
   char name[33]{};
   wifiName(name, p.draft.ssid);
-  c.label(400, 28, blue, "%s", p.naming ? "Enter network name" : name);
+  c.label(400, 28, blue, "%s",
+          p.editingLogin
+              ? (p.saveError      ? "Save failed. Try again."
+                 : p.replaceLogin ? "LAN login  /  scope  /  Type to replace"
+                                  : "LAN login  /  scope")
+          : p.naming ? "Enter network name"
+                     : name);
   const char *text = p.naming ? p.draft.ssid : p.draft.key;
   int len = strlen(text);
-  char visible[29]{};
-  int shown = std::min(28, len);
+  char visible[33]{};
+  int shown = std::min(p.editingLogin ? 32 : 28, len);
   if (p.naming || p.reveal)
     memcpy(visible, text + len - shown, shown);
   else
     memset(visible, '*', shown);
   c.box(4, 60, 480, 56, card);
   c.label(244, 88, len ? white : muted, "%s",
-          len        ? visible
-          : p.naming ? "SSID"
-                     : "Wi-Fi password");
-  c.label(568, 88, muted, "%d / %d", len, p.naming ? 32 : 63);
+          len              ? visible
+          : p.naming       ? "SSID"
+          : p.editingLogin ? "LAN password"
+                           : "Wi-Fi password");
+  c.label(568, 88, muted, "%d / %d", len,
+          (p.editingLogin || p.naming) ? 32 : 63);
   if (!p.naming)
     c.button(650, 56, 150, 64, p.reveal ? "Hide" : "Show", blue);
   for (int i = 0; i < 40; i++) {
@@ -225,17 +234,22 @@ void drawWifi(Canvas &c, const Panel &p) {
   c.button(135, 400, 125, 80, "Shift", p.symbols ? muted : blue, p.uppercase);
   c.button(260, 400, 180, 80, "Space");
   c.button(440, 400, 180, 80, "Delete", yellow);
-  bool ready = p.naming ? len > 0 : p.draft.valid();
+  bool ready = p.editingLogin ? !p.replaceLogin && validLogin(text)
+               : p.naming     ? len > 0
+                              : p.draft.valid();
   c.button(620, 400, 180, 80,
-           p.naming ? "Next"
-           : ready  ? "Save & join"
-                    : "8+ chars",
+           p.replaceLogin            ? "Current"
+           : p.editingLogin && ready ? "Save"
+           : p.naming                ? "Next"
+           : ready                   ? "Save & join"
+                                     : "8+ chars",
            ready ? mint : muted, ready);
 }
 } // namespace
 void Panel::clearEntry() {
   draft = {};
-  uppercase = symbols = reveal = naming = saveError = false;
+  editingLogin = replaceLogin = loginSaved = uppercase = symbols = reveal =
+      naming = saveError = false;
 }
 Panel::Action Panel::wifiInput(int x, int y) {
   if (y < 56) {
@@ -245,8 +259,8 @@ Panel::Action Panel::wifiInput(int x, int y) {
       return Halt;
     }
     if (x < 130) {
+      page = page == Networks || editingLogin ? Network : Networks;
       clearEntry();
-      page = page == Networks ? Network : Networks;
     }
     return None;
   }
@@ -291,11 +305,16 @@ Panel::Action Panel::wifiInput(int x, int y) {
     return None;
   }
   char *text = naming ? draft.ssid : draft.key;
-  size_t len = strlen(text), limit = naming ? 32 : 63;
+  size_t len = strlen(text), limit = naming || editingLogin ? 32 : 63;
   if (y < 120) {
     if (!naming && x >= 650)
       reveal = !reveal;
     return None;
+  }
+  if (replaceLogin && (y < 400 || (x >= 260 && x < 620))) {
+    replaceLogin = reveal = false;
+    memset(draft.key, 0, sizeof draft.key);
+    len = 0;
   }
   if (y < 400) {
     if (len < limit)
@@ -315,6 +334,9 @@ Panel::Action Panel::wifiInput(int x, int y) {
   } else if (naming) {
     if (len)
       naming = symbols = uppercase = false;
+  } else if (editingLogin) {
+    if (!replaceLogin && validLogin(text))
+      return SaveLogin;
   } else if (draft.valid())
     return Join;
   return None;
@@ -324,6 +346,7 @@ Panel::Action Panel::input(View &v, int x, int y) {
   auto s = v.settings;
   Correction fit = corrected ? v.profile : Correction{};
   invalid = false;
+  loginSaved = false;
   if (page == Networks || page == Keyboard || page == ForgetConfirm)
     return wifiInput(x, y);
   if (y < 56) {
@@ -364,11 +387,29 @@ Panel::Action Panel::input(View &v, int x, int y) {
     v.run = Running;
     return StartBnc;
   } else if (page == Network) {
-    if (y >= 400 && x >= 400) {
+    if (y >= 62 && y < 128) {
+      if (x < 260)
+        return v.client ? UseAP : None;
+      if (x < 520 && v.ssid[0])
+        return v.client ? None : UseClient;
       clearEntry();
       first = 0;
       page = Networks;
       return Scan;
+    }
+    if (y >= 220 && y < 296 && x < 370)
+      return ToggleBattery;
+    if (y >= 400 && x >= 260 && x < 520) {
+      clearEntry();
+      page = Keyboard;
+      editingLogin = true;
+      replaceLogin = v.login[0];
+      strcpy(draft.key, v.login);
+      return None;
+    }
+    if (y >= 400 && x >= 520) {
+      page = Setup;
+      return None;
     }
     if (y >= 302 && y < 388) {
       if (x < 400 && v.profile.hasVoltage) {
@@ -379,7 +420,8 @@ Panel::Action Panel::input(View &v, int x, int y) {
         clockCorrected = !clockCorrected;
       return None;
     }
-    page = ScopeView;
+    if (y >= 400)
+      page = ScopeView;
     return None;
   } else if (page != ScopeView) {
     if (y >= 400) {
@@ -546,20 +588,30 @@ void Panel::draw(const View &v, Color *fb) {
     f = &displayed;
   }
   c.box(0, 0, 458, 54, card);
-  c.label(64, 14, blue, "ESP-MSO");
+  // A gear identifies the existing header touch target.
+  for (int i = 0; i < 8; ++i) {
+    float angle = i * 0.78539816f;
+    c.box(13 + int(roundf(8 * cosf(angle))), 12 + int(roundf(8 * sinf(angle))),
+          5, 5, blue);
+  }
+  c.box(9, 8, 13, 13, blue);
+  c.box(13, 12, 5, 5, card);
+  c.label(79, 14, blue, "Settings");
   const Battery bat = v.battery;
   Color ink = !bat.mv             ? muted
               : bat.percent <= 15 ? red
               : bat.percent <= 30 ? yellow
                                   : mint;
-  c.box(14, 31, 37, 18, ink);
-  c.box(51, 36, 4, 8, ink);
-  c.box(16, 33, 33, 14, card);
-  if (bat.mv) {
-    c.box(18, 35, (29 * bat.percent + 50) / 100, 10, ink);
-    c.label(91, 40, ink, "~%u%%", bat.percent);
-  } else
-    c.label(91, 40, muted, "--%%");
+  if (v.batteryEnabled) {
+    c.box(14, 31, 37, 18, ink);
+    c.box(51, 36, 4, 8, ink);
+    c.box(16, 33, 33, 14, card);
+    if (bat.mv) {
+      c.box(18, 35, (29 * bat.percent + 50) / 100, 10, ink);
+      c.label(91, 40, ink, "~%u%%", bat.percent);
+    } else
+      c.label(91, 40, muted, "--%%");
+  }
   c.label(216, 27, invalid || !v.touch ? red : mint, "%s",
           invalid            ? "OUT OF RANGE"
           : !v.touch         ? "NO TOUCH"
@@ -593,34 +645,56 @@ void Panel::draw(const View &v, Color *fb) {
     return;
   }
   if (page == Network) {
-    c.label(400, 78, blue, "ESP-MSO    /    http://192.168.4.1");
-    c.label(400, 110, white, "AP password    %s", v.key);
-    c.label(400, 150, mint, "LAN    %s", v.wifi);
-    if (v.login[0])
-      c.label(400, 184, white, "User    scope     /     LAN password    %s",
-              v.login);
+    c.button(0, 62, 260, 66, "Access point", v.client ? white : mint,
+             !v.client);
+    c.button(260, 62, 260, 66, "Client", v.client ? mint : white, v.client);
+    c.button(520, 62, 280, 66, "Scan networks", blue);
+    char name[33]{};
+    wifiName(name, v.ssid);
+    if (v.client) {
+      c.label(400, 146, blue, "Client    /    %s", name);
+      c.label(400, 176, v.wifi[0] == 'h' ? mint : yellow, "%s", v.wifi);
+      c.label(400, 205, muted,
+              "User   scope    /    Tap LAN login for password");
+    } else {
+      c.label(400, 146, blue, "ESP-MSO    /    http://192.168.4.1");
+      c.label(400, 176, white, "AP password    %s", v.key);
+      if (v.ssid[0])
+        c.label(400, 205, muted, "Client reconnects to    %s", name);
+      else
+        c.label(400, 205, muted,
+                "Client scans for networks. Scanning pauses the AP.");
+    }
+    c.box(8, 224, 350, 67, card);
+    c.box(25, 243, 28, 28, v.batteryEnabled ? mint : muted);
+    c.box(28, 246, 22, 22, card);
+    if (v.batteryEnabled)
+      c.label(39, 257, mint, "X");
+    c.label(200, 257, white, "Battery installed");
+    if (saveError)
+      c.label(580, 241, red, "Could not save setting");
+    else if (!v.batteryEnabled)
+      c.label(580, 241, muted, "Battery monitor off");
+    else if (bat.mv)
+      c.label(580, 241, ink, "%.2f V    /    ~%u%% estimated", bat.mv * .001,
+              bat.percent);
     else
-      c.label(400, 184, muted, "Tap Wi-Fi setup to join a network");
-    if (bat.mv)
-      c.label(400, 237, ink, "Battery   %.2f V    /    ~%u%% estimated",
-              bat.mv * .001, bat.percent);
-    else
-      c.label(400, 237, muted,
-              "Battery unavailable    /    Check TP1 to Sensor AD");
-    c.label(400, 270, mint, "MSO-19    %s",
+      c.label(580, 241, muted, "Battery unavailable");
+    c.label(580, 274, mint, "MSO-19    %s",
             v.cal.serial[0] ? v.cal.serial : "Awaiting USB");
     c.button(0, 302, 400, 86,
-             !v.profile.hasVoltage ? "Factory only"
+             !v.profile.hasVoltage ? "Factory voltage only"
              : corrected           ? "User voltage"
                                    : "Factory voltage",
              yellow, corrected && v.profile.hasVoltage);
     c.button(400, 302, 400, 86,
-             !v.profile.hasClock ? "Nominal only"
+             !v.profile.hasClock ? "Nominal clock only"
              : clockCorrected    ? "Corrected clock"
                                  : "Nominal clock",
              blue, clockCorrected && v.profile.hasClock);
-    c.button(0, 400, 400, 80, "Back to scope");
-    c.button(400, 400, 400, 80, "Wi-Fi setup", mint, true);
+    c.button(0, 400, 260, 80, "Back to scope");
+    c.button(260, 400, 260, 80, loginSaved ? "Login saved" : "LAN login", mint);
+    c.button(520, 400, 280, 80, "Input settings", blue);
     return;
   }
   if (page != ScopeView) {
